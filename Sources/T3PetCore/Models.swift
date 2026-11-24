@@ -50,3 +50,9 @@ public struct PetSnapshot: Equatable, Sendable {
     public let needsInputCount: Int
     public let source: SourceStatus
 }
+
+func parseISO8601(_ string: String?) -> Date? {
+    guard let string else { return nil }
+    return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(string))
+        ?? (try? Date.ISO8601FormatStyle().parse(string))
+}
