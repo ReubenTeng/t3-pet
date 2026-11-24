@@ -34,6 +34,11 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: "notifyNeedsInput") }
     }
 
+    static var notifyHighLimits: Bool {
+        get { UserDefaults.standard.object(forKey: "notifyHighLimits") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "notifyHighLimits") }
+    }
+
     static var origin: CGPoint? {
         get { UserDefaults.standard.string(forKey: "petOrigin").map(NSPointFromString) }
         set { UserDefaults.standard.set(newValue.map(NSStringFromPoint), forKey: "petOrigin") }

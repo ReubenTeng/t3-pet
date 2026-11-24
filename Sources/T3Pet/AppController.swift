@@ -95,6 +95,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     private lazy var tray = TrayPanel()
     private lazy var notifications: UNUserNotificationCenter? = canNotify ? .current() : nil
     private var previousNeedsInput: Set<String>?
+    private var limitWarnings: [Provider: [String: LimitWarningPeriod]] = [:]
     private var hoverTimer: Timer?
     private var menu: MenuBarController?
     private var hotkey: Hotkey?
@@ -178,9 +179,21 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     }
 
     func toggleNotifications() {
-        guard let notifications else { return }
+        guard canNotify else { return }
         Settings.notifyNeedsInput.toggle()
         guard Settings.notifyNeedsInput else { return }
+        requestNotifications()
+    }
+
+    func toggleLimitNotifications() {
+        guard canNotify else { return }
+        Settings.notifyHighLimits.toggle()
+        guard Settings.notifyHighLimits else { return }
+        requestNotifications()
+    }
+
+    private func requestNotifications() {
+        guard let notifications else { return }
         Task {
             do {
                 _ = try await notifications.requestAuthorization(options: [.alert, .sound])
@@ -207,19 +220,25 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         let requests = next.threads.filter { $0.state == .needsInput }
         let previous = previousNeedsInput
         previousNeedsInput = Set(requests.map(\.id))
-        guard let previous, Settings.notifyNeedsInput, let notifications else { return }
+        guard let previous, Settings.notifyNeedsInput else { return }
         for thread in requests where !previous.contains(thread.id) {
-            let content = UNMutableNotificationContent()
-            content.title = "\(thread.title) needs your input"
-            content.sound = .default
-            content.userInfo = ["threadId": thread.id]
-            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-            Task {
-                do {
-                    try await notifications.add(request)
-                } catch {
-                    log.error("Could not post notification: \(error.localizedDescription, privacy: .public)")
-                }
+            postNotification(title: "\(thread.title) needs your input", threadID: thread.id)
+        }
+    }
+
+    private func postNotification(title: String, threadID: String? = nil, requestAuthorization: Bool = false) {
+        guard let notifications else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.sound = .default
+        if let threadID { content.userInfo = ["threadId": threadID] }
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        Task {
+            do {
+                if requestAuthorization, try await !notifications.requestAuthorization(options: [.alert, .sound]) { return }
+                try await notifications.add(request)
+            } catch {
+                log.error("Could not post notification: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -430,6 +449,24 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     }
 
     private func setLimits(_ status: LimitStatus, for provider: Provider) {
+        if case .ok(let windows, _) = status {
+            let now = Date.now
+            for window in windows where window.isActive(at: now) {
+                let result = LimitWarningPeriod.evaluate(window, previous: limitWarnings[provider]?[window.name],
+                                                         enabled: Settings.notifyHighLimits && canNotify)
+                limitWarnings[provider, default: [:]][window.name] = result.period
+                guard result.shouldNotify else { continue }
+                let percent = window.usedPercent.formatted(.number.precision(.fractionLength(0...1)))
+                let reset = window.resetsAt.map { date in
+                    let formatter = DateFormatter()
+                    formatter.locale = Locale(identifier: "en_US_POSIX")
+                    formatter.dateFormat = "MMM d, HH:mm"
+                    return " Resets \(formatter.string(from: date))."
+                } ?? ""
+                postNotification(title: "\(provider.displayName) \(window.name.lowercased()) limit at \(percent)%.\(reset)",
+                                 requestAuthorization: true)
+            }
+        }
         guard limits[provider] != status else { return }
         limits[provider] = status
         updatePetState()

@@ -50,6 +50,7 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 - **Move the pet:** drag it. The pet keeps its position.
 - **Change the pet or its size:** use the paw menu, or right-click the pet.
 - **Notifications:** select **Notify When Input Needed** in the paw menu to get a notification when a thread starts to wait for you.
+- **Limit warnings:** the pet warns you when Claude or Codex reaches 90% of a limit. To stop these warnings, turn off **Notify When Limits Are High**.
 
 ## Make your own pet
 

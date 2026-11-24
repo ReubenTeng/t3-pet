@@ -181,7 +181,7 @@ private extension ThreadState {
     }
 }
 
-private extension Provider {
+extension Provider {
     var displayName: String {
         switch self {
         case .claude: "Claude"

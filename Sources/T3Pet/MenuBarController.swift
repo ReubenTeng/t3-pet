@@ -66,6 +66,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         notify.isEnabled = controller.canNotify
         notify.state = controller.canNotify && Settings.notifyNeedsInput ? .on : .off
         menu.addItem(notify)
+        let limitNotifications = makeItem("Notify When Limits Are High", #selector(toggleLimitNotifications))
+        limitNotifications.isEnabled = controller.canNotify
+        limitNotifications.state = Settings.notifyHighLimits ? .on : .off
+        menu.addItem(limitNotifications)
         let retry = makeItem("Retry Claude Usage", #selector(retryClaude))
         retry.isEnabled = controller.canRetryClaude
         menu.addItem(retry)
@@ -89,6 +93,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func togglePet() { controller.toggleVisibility() }
     @objc private func toggleNotifications() { controller.toggleNotifications() }
+    @objc private func toggleLimitNotifications() { controller.toggleLimitNotifications() }
     @objc private func retryClaude() { controller.retryClaude() }
     @objc private func openPets() { controller.openPetsFolder() }
     @objc private func quit() { NSApp.terminate(nil) }
