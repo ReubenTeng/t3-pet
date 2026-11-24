@@ -80,13 +80,19 @@ struct TrayView: View {
 
     private func limitBar(_ window: LimitWindow) -> some View {
         let used = window.usedPercent.formatted(.number.precision(.fractionLength(0...1))) + "%"
+        let fraction = min(max(window.usedPercent / 100, 0), 1)
         let warning = window.usedPercent >= 90
         return HStack(spacing: 8) {
             Text(window.name).frame(width: 49, alignment: .leading)
-            ProgressView(value: min(max(window.usedPercent, 0), 100), total: 100)
-                .controlSize(.small)
-                .tint(warning ? .orange : .accentColor)
-                .accessibilityLabel(window.name)
+            GeometryReader { track in
+                Capsule().fill(.secondary.opacity(0.2))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(warning ? Color.orange : .accentColor)
+                            .frame(width: track.size.width * fraction)
+                    }
+            }
+            .frame(height: 5)
+            .accessibilityHidden(true)
             Text(used).monospacedDigit().foregroundStyle(warning ? Color.orange : Color.primary)
             Text(window.resetsAt.map { $0.formatted(.dateTime.month(.abbreviated).day().hour().minute()) } ?? "—")
                 .foregroundStyle(.secondary).lineLimit(1)

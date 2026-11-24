@@ -16,6 +16,23 @@ if let index = args.firstIndex(of: "--state-db") {
 }
 let paths = AppPaths(home: home, fixture: fixture)
 
+#if DEBUG
+if let index = args.firstIndex(of: "--render-previews") {
+    guard fixture != nil, args.indices.contains(index + 1), !args[index + 1].hasPrefix("--") else {
+        print("--render-previews needs an output directory and --state-db <fixture>")
+        exit(EXIT_FAILURE)
+    }
+    do {
+        let directory = URL(filePath: args[index + 1], directoryHint: .isDirectory)
+        try PreviewRenderer.write(snapshot: paths.stateSource().read(now: .now), to: directory)
+        exit(EXIT_SUCCESS)
+    } catch {
+        print("Could not render previews: \(error)")
+        exit(EXIT_FAILURE)
+    }
+}
+#endif
+
 if args.contains("--dump-state") {
     let stateReader = paths.stateSource()
     let snapshot = stateReader.read(now: .now)

@@ -37,6 +37,17 @@ public struct UsageSummary: Equatable, Sendable {
     public let week: TokenCounts
     public let weekUSD: Double?
     public let unpricedTokens: Int
+
+    public init(provider: Provider, today: TokenCounts, todayUSD: Double?, todayUnpricedTokens: Int,
+                week: TokenCounts, weekUSD: Double?, unpricedTokens: Int) {
+        self.provider = provider
+        self.today = today
+        self.todayUSD = todayUSD
+        self.todayUnpricedTokens = todayUnpricedTokens
+        self.week = week
+        self.weekUSD = weekUSD
+        self.unpricedTokens = unpricedTokens
+    }
 }
 
 public final class UsageScanner {

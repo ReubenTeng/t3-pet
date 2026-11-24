@@ -165,7 +165,7 @@ final class PetView: NSView {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
         let attributed = NSAttributedString(string: text, attributes: [
             .font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .semibold),
-            .foregroundColor: color, .strokeColor: NSColor.black, .strokeWidth: -12,
+            .foregroundColor: color, .strokeColor: NSColor.black, .strokeWidth: -4,
         ])
         let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
         let textSize = attributed.boundingRect(with: size, options: options).size
