@@ -31,7 +31,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(makeItem(Settings.hidden ? "Show Pet" : "Hide Pet", #selector(togglePet)))
         let nextWaitingThread = makeItem("Open Next Waiting Thread", #selector(openNextWaitingThread), key: "o")
         nextWaitingThread.keyEquivalentModifierMask = [.option, .shift]
-        nextWaitingThread.isEnabled = controller.snapshot.needsInputCount > 0
+        nextWaitingThread.isEnabled = Settings.hidden || controller.snapshot.needsInputCount > 0
         menu.addItem(nextWaitingThread)
 
         let pets = NSMenu()
@@ -72,11 +72,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(notify)
         let limitNotifications = makeItem("Notify When Limits Are High", #selector(toggleLimitNotifications))
         limitNotifications.isEnabled = controller.canNotify
-        limitNotifications.state = Settings.notifyHighLimits ? .on : .off
+        limitNotifications.state = controller.canNotify && Settings.notifyHighLimits ? .on : .off
         menu.addItem(limitNotifications)
         let finishNotifications = makeItem("Notify When Runs Finish", #selector(toggleFinishNotifications))
         finishNotifications.isEnabled = controller.canNotify
-        finishNotifications.state = Settings.notifyRunsFinish ? .on : .off
+        finishNotifications.state = controller.canNotify && Settings.notifyRunsFinish ? .on : .off
         menu.addItem(finishNotifications)
         let retry = makeItem("Retry Claude Usage", #selector(retryClaude))
         retry.isEnabled = controller.canRetryClaude
