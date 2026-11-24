@@ -1,11 +1,17 @@
 import SwiftUI
 import T3PetCore
 
+struct TrayThreadUsage: Equatable, Sendable {
+    var costs: [String: Double] = [:]
+    var topCost: [RankedThreadSpend] = []
+}
+
 struct TrayView: View {
     let snapshot: PetSnapshot
     let usage: [UsageSummary]
     let limits: [Provider: LimitStatus]
     let usageUnavailable: Bool
+    let threadUsage: TrayThreadUsage
     let openThread: (String) -> Void
 
     var body: some View {
@@ -29,12 +35,18 @@ struct TrayView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     sectionLabel(section.state.trayTitle, color: section.state.trayColor)
                     ForEach(section.rows) { thread in
-                        TrayThreadRow(thread: thread) { openThread(thread.id) }
+                        TrayThreadRow(thread: thread, usd: threadUsage.costs[thread.id]) { openThread(thread.id) }
                     }
                     if section.hiddenCount > 0 {
                         Text("\(section.hiddenCount) more running")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                }
+            }
+            if !threadUsage.topCost.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    sectionLabel("Top cost (7 days)")
+                    ForEach(threadUsage.topCost) { ranked in topCostRow(ranked) }
                 }
             }
             Divider()
@@ -48,6 +60,25 @@ struct TrayView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func topCostRow(_ ranked: RankedThreadSpend) -> some View {
+        Button { openThread(ranked.id) } label: {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ranked.title).font(.callout.weight(.medium)).lineLimit(1)
+                    if let project = ranked.projectName {
+                        Text(project).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Text(cost(ranked.usd)).font(.caption).monospacedDigit().fixedSize()
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func sectionLabel(_ title: String, color: Color = .secondary) -> some View {
@@ -108,18 +139,19 @@ struct TrayView: View {
         .font(.caption)
     }
 
-    private func cost(_ value: Double?) -> String {
-        value.map { $0.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US"))) } ?? "—"
-    }
-
     private func tokens(_ spend: UsageSummary) -> String {
         "Today: \(spend.today.total.formatted()) tokens (\(spend.todayUnpricedTokens.formatted()) unpriced). " +
             "7 days: \(spend.week.total.formatted()) tokens (\(spend.unpricedTokens.formatted()) unpriced)."
     }
 }
 
+private func cost(_ value: Double?) -> String {
+    value.map { $0.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US"))) } ?? "—"
+}
+
 private struct TrayThreadRow: View {
     let thread: ThreadSummary
+    let usd: Double?
     let open: () -> Void
 
     var body: some View {
@@ -130,7 +162,13 @@ private struct TrayThreadRow: View {
                     .frame(width: 16)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(thread.title).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.tail)
+                    HStack(spacing: 8) {
+                        Text(thread.title).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.tail)
+                        if let usd {
+                            Spacer(minLength: 0)
+                            Text(cost(usd)).font(.caption).monospacedDigit().fixedSize()
+                        }
+                    }
                     HStack(spacing: 5) {
                         if let project = thread.projectName { Text(project).lineLimit(1) }
                         if thread.fromSubagent { Text("(subagent)") }

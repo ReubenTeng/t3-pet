@@ -99,6 +99,8 @@ public final class UsageScanner {
     private let calendar: Calendar
     private(set) var linesParsed = 0
 
+    package func pricing() -> Pricing { loadPricing() }
+
     public convenience init(claudeRoot: URL, codexRoot: URL, geminiRoot: URL? = nil, cacheFile: URL, pricing: Pricing,
                             calendar: Calendar = .autoupdatingCurrent) {
         self.init(claudeRoot: claudeRoot, codexRoot: codexRoot, geminiRoot: geminiRoot, cacheFile: cacheFile,
@@ -285,13 +287,13 @@ public final class UsageScanner {
                 }
             }
         }
-        let (todayCounts, todayUSD, todayUnpriced) = totals(todayByModel, pricing: pricing)
-        let (weekCounts, weekUSD, weekUnpriced) = totals(weekByModel, pricing: pricing)
+        let (todayCounts, todayUSD, todayUnpriced) = Self.totals(todayByModel, pricing: pricing)
+        let (weekCounts, weekUSD, weekUnpriced) = Self.totals(weekByModel, pricing: pricing)
         return UsageSummary(provider: provider, today: todayCounts, todayUSD: todayUSD, todayUnpricedTokens: todayUnpriced,
                             week: weekCounts, weekUSD: weekUSD, unpricedTokens: weekUnpriced)
     }
 
-    private func totals(_ models: [String: TokenCounts], pricing: Pricing) -> (TokenCounts, Double?, Int) {
+    static func totals(_ models: [String: TokenCounts], pricing: Pricing, emptyCost: Double? = 0) -> (TokenCounts, Double?, Int) {
         var counts = TokenCounts.zero
         var cost: Double?
         var unpricedTokens = 0
@@ -304,7 +306,7 @@ public final class UsageScanner {
                 unpricedTokens = TokenCounts.add(unpricedTokens, modelCounts.total)
             }
         }
-        return (counts, unpricedTokens == 0 ? cost ?? 0 : cost, unpricedTokens)
+        return (counts, cost ?? (unpricedTokens == 0 ? emptyCost : nil), unpricedTokens)
     }
 }
 

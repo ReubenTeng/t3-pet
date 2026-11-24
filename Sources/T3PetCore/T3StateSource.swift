@@ -2,26 +2,26 @@ import Darwin
 import Foundation
 import SQLite3
 
+package struct FileStamp: Equatable {
+    let device: dev_t
+    let inode: ino_t
+    let size: off_t
+    let seconds: Int
+    let nanoseconds: Int
+
+    package init?(_ path: String) {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+        size = info.st_size
+        seconds = info.st_mtimespec.tv_sec
+        nanoseconds = info.st_mtimespec.tv_nsec
+    }
+}
+
 public final class T3StateSource {
     private struct Runtime: Decodable { let pid: Int32 }
-
-    private struct FileStamp: Equatable {
-        let device: dev_t
-        let inode: ino_t
-        let size: off_t
-        let seconds: Int
-        let nanoseconds: Int
-
-        init?(_ path: String) {
-            var info = stat()
-            guard stat(path, &info) == 0 else { return nil }
-            device = info.st_dev
-            inode = info.st_ino
-            size = info.st_size
-            seconds = info.st_mtimespec.tv_sec
-            nanoseconds = info.st_mtimespec.tv_nsec
-        }
-    }
 
     private let database: URL
     private let runtimeFile: URL

@@ -38,6 +38,9 @@ private actor PollWorker {
 
 private actor UsageWorker {
     let paths: AppPaths
+    private var lastThreadRead: ContinuousClock.Instant?
+    private var threadRevision: (db: FileStamp, wal: FileStamp?)?
+    private var threadUsage: ThreadUsage?
     private lazy var scanner = UsageScanner(claudeRoot: paths.home.appendingPathComponent(".claude/projects"),
                                             codexRoot: paths.sessions, geminiRoot: paths.geminiLogs,
                                             cacheFile: paths.support.appendingPathComponent("usage-cache.json"),
@@ -45,13 +48,41 @@ private actor UsageWorker {
 
     init(paths: AppPaths) { self.paths = paths }
 
-    func read() -> (usage: Result<[UsageSummary], Error>, limits: LimitStatus) {
+    func read() -> (usage: Result<[UsageSummary], Error>, limits: LimitStatus, threads: TrayThreadUsage) {
         let now = Date.now
         let files = recentJSONLFiles(in: paths.sessions, now: now)
         let usage = Result {
             try scanner.scan(now: now, codexFiles: files, antigravity: antigravityUsage(now: now))
         }
-        return (usage, CodexLimits.latest(files: files, now: now))
+        return (usage, CodexLimits.latest(files: files, now: now), readThreads(now: now))
+    }
+
+    private func readThreads(now: Date) -> TrayThreadUsage {
+        let since = scanner.weekStart(now: now)
+        refreshThreadUsage(since: since)
+        guard let threadUsage else { return TrayThreadUsage() }
+        return TrayThreadUsage(costs: threadUsage.totals.compactMapValues(\.usd), topCost: threadUsage.topCost(since: since))
+    }
+
+    private func refreshThreadUsage(since: Date) {
+        let instant = ContinuousClock().now
+        guard lastThreadRead.map({ $0.duration(to: instant) >= .seconds(60) }) ?? true else { return }
+        let path = paths.database.path
+        guard let db = FileStamp(path) else {
+            threadUsage = nil
+            threadRevision = nil
+            return
+        }
+        let wal = FileStamp(path + "-wal")
+        guard threadRevision?.db != db || threadRevision?.wal != wal else { return }
+        lastThreadRead = instant
+        do {
+            threadUsage = try T3TurnUsage.byThread(database: paths.database, since: since, pricing: scanner.pricing())
+            threadRevision = (db, wal)
+        } catch {
+            Logger(subsystem: "dev.t3pet.T3Pet", category: "usage")
+                .error("Thread cost read failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     /// Antigravity keeps no local usage log. T3 Code records its token counts for each turn.
@@ -70,6 +101,7 @@ private actor UsageWorker {
 final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UNUserNotificationCenterDelegate {
     @Published private(set) var snapshot = StateRules.snapshot(rows: [], now: .now, source: .ok)
     @Published private(set) var usage: [UsageSummary] = []
+    @Published private(set) var threadUsage = TrayThreadUsage()
     @Published private(set) var usageUnavailable = false
     @Published private(set) var limits: [Provider: LimitStatus] = [:]
     @Published private(set) var currentPet: Pet?
@@ -448,6 +480,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         Task {
             defer { usageInFlight = false }
             let result = await usageWorker.read()
+            if result.threads != threadUsage { threadUsage = result.threads }
             do {
                 let summaries = try result.usage.get()
                 if summaries != usage { usage = summaries }
@@ -505,6 +538,6 @@ private struct LiveTrayContent: View {
 
     var body: some View {
         TrayView(snapshot: controller.snapshot, usage: controller.usage, limits: controller.limits,
-                 usageUnavailable: controller.usageUnavailable, openThread: openThread)
+                 usageUnavailable: controller.usageUnavailable, threadUsage: controller.threadUsage, openThread: openThread)
     }
 }

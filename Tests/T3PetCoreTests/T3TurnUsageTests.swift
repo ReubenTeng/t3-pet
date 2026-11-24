@@ -5,6 +5,14 @@ import Testing
 
 struct T3TurnUsageTests {
     private let schema = """
+        CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT);
+        CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT,
+          title TEXT NOT NULL, deleted_at TEXT, payload_json TEXT NOT NULL);
+        INSERT INTO projection_projects VALUES ('project', 'Test Project');
+        INSERT INTO orchestration_v2_projection_threads VALUES
+          ('t', 'project', 'Root thread', NULL, '{}'),
+          ('child', 'project', 'Child thread', NULL, '{"lineage":{"relationshipToParent":"subagent","rootThreadId":"t"}}'),
+          ('unknown', 'project', 'Unknown cost', NULL, '{}');
         CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY,
           thread_id TEXT, provider TEXT NOT NULL, status TEXT NOT NULL, model TEXT, updated_at TEXT NOT NULL,
           payload_json TEXT NOT NULL, driver TEXT, provider_instance_id TEXT);
@@ -21,6 +29,7 @@ struct T3TurnUsageTests {
         INSERT INTO orchestration_v2_projection_provider_threads VALUES
           ('p-ag', 't', NULL, 'antigravity', 's-ag', 'idle', 1, 1, '', '{}', 'antigravity', 'antigravity'),
           ('p-cx', 't', NULL, 'codex', 's-cx', 'idle', 1, 1, '', '{}', 'codex', 'codex'),
+          ('p-sub', 'child', NULL, 'codex', 's-cx', 'idle', 1, 1, '', '{}', 'codex', 'codex'),
           ('p-gm', 't', NULL, 'acpRegistry_gemini_cli', NULL, 'idle', 1, 1, '', '{}', 'acpRegistry', 'acpRegistry_gemini_cli');
         INSERT INTO orchestration_v2_projection_provider_turns VALUES
           ('today', 't', 'p-ag', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00.000Z',
@@ -32,7 +41,9 @@ struct T3TurnUsageTests {
           ('no-usage', 't', 'p-ag', 'n', NULL, 4, 'running', '2026-11-24T09:30:00.000Z', NULL, '{}'),
           ('codex', 't', 'p-cx', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00.000Z',
            '{"turnTokenUsage":{"inputTokens":7,"outputTokens":7}}'),
-          ('gemini', 't', 'p-gm', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00Z',
+          ('child', 'child', 'p-sub', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00Z',
+           '{"turnTokenUsage":{"inputTokens":8,"outputTokens":9}}'),
+          ('gemini', 'unknown', 'p-gm', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00Z',
            '{"turnTokenUsage":{"inputTokens":5}}');
         """
 
@@ -69,6 +80,34 @@ struct T3TurnUsageTests {
             let instance = try T3TurnUsage.read(database: file, driver: "acpRegistry_gemini_cli", since: since)
             #expect(driver.values.first?[""]?.input == 5)
             #expect(instance == driver)
+        }
+    }
+
+    @Test func rollsUpThreadSpendAndRanksRecentPricedRoots() throws {
+        try withDatabase { file in
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            let since = try #require(parseISO8601("2026-11-18T00:00:00Z"))
+            let today = try #require(parseISO8601("2026-11-24T00:00:00Z"))
+            let pricing = try Pricing(ratesFile: usageFixtures.appendingPathComponent("rates.json"))
+            let usage = try T3TurnUsage.byThread(database: file, since: since, pricing: pricing, calendar: calendar)
+            let recentGemini = TokenCounts(input: 410, output: 51, cacheRead: 600, cacheWrite: 0)
+            let allGemini = TokenCounts(input: 100_409, output: 52, cacheRead: 600, cacheWrite: 0)
+            let codex = TokenCounts(input: 15, output: 16, cacheRead: 0, cacheWrite: 0)
+            let codexCost = try #require(pricing.cost(model: "gpt-5.5", tokens: codex))
+            let allCost = try #require(pricing.cost(model: "gemini-4-neon", tokens: allGemini)) + codexCost
+            let recentCost = try #require(pricing.cost(model: "gemini-4-neon", tokens: recentGemini)) + codexCost
+            #expect(usage.totals["t"]?.tokens == TokenCounts(input: 100_424, output: 68, cacheRead: 600, cacheWrite: 0))
+            #expect(abs((usage.totals["t"]?.usd ?? 0) - allCost) < 1e-12)
+            #expect(usage.totals["child"] == nil)
+            #expect(usage.totals["unknown"]?.tokens.input == 5)
+            #expect(usage.totals["unknown"]?.usd == nil)
+            let top = usage.topCost(since: since)
+            #expect(top.map(\.id) == ["t"])
+            #expect(top.first?.title == "Root thread")
+            #expect(top.first?.projectName == "Test Project")
+            #expect(abs((top.first?.usd ?? 0) - recentCost) < 1e-12)
+            #expect(usage.topCost(since: today + 86_400).isEmpty)
         }
     }
 

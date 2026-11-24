@@ -21,6 +21,7 @@ Hover over the pet or click it to open the tray. The tray lists the threads that
 
 - the Claude and Codex plan limits (5-hour and weekly), with the reset time
 - the token spend for today and for the last 7 days
+- the total cost of each thread and the three highest thread costs in the last 7 days
 
 Click a thread in the tray to open it in T3 Code.
 
