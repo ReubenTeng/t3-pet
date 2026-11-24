@@ -12,7 +12,7 @@ struct ClaudeLimitsTests {
         let payload: Data
         let calls = OSAllocatedUnfairLock(initialState: 0)
 
-        func run(_ path: String, _ args: [String]) -> (status: Int32, stdout: Data) {
+        func run(_ path: String, _ args: [String]) async -> (status: Int32, stdout: Data) {
             calls.withLock { $0 += 1 }
             return (status, payload)
         }
@@ -71,6 +71,9 @@ struct ClaudeLimitsTests {
         let source = ClaudeLimits(runner: runner(), http: http)
         #expect(await source.fetch(now: now) == .noData("open Claude Code to refresh"))
         #expect(await http.callCount == 1)
+        await source.retry()
+        #expect(await source.fetch(now: now + 1) == .noData("open Claude Code to refresh"))
+        #expect(await http.callCount == 2)
     }
 
     @Test func deniedReadStopsUntilRetry() async {
@@ -114,5 +117,11 @@ struct ClaudeLimitsTests {
         let source = ClaudeLimits(runner: runner(), http: http)
         let status = await source.fetch(now: now)
         #expect(!String(describing: status).contains(fixtureValue))
+    }
+
+    @Test func processRunnerCapturesOutputAndExitStatus() async {
+        let result = await ProcessRunner().run("/bin/sh", ["-c", "printf fixture; exit 7"])
+        #expect(result.status == 7)
+        #expect(String(decoding: result.stdout, as: UTF8.self) == "fixture")
     }
 }

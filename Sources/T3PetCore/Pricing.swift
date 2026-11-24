@@ -17,6 +17,8 @@ public struct Pricing: Sendable {
 
     private let rates: [String: Rate]
 
+    init() { rates = [:] }
+
     public init(ratesFile: URL) throws {
         guard let object = try JSONSerialization.jsonObject(with: Data(contentsOf: ratesFile)) as? [String: Any] else {
             throw CocoaError(.fileReadCorruptFile)

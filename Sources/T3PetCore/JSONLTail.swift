@@ -37,13 +37,13 @@ func openLog(_ url: URL) throws -> FileHandle {
     return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
 }
 
-struct LogFile {
+package struct LogFile {
     let url: URL
     let inode, size: UInt64
     let modifiedAt: Date
 }
 
-func recentJSONLFiles(in root: URL, now: Date) -> [LogFile] {
+package func recentJSONLFiles(in root: URL, now: Date) -> [LogFile] {
     let cutoff = now - 8 * 86_400
     guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil,
                                                        options: [.skipsHiddenFiles]) else { return [] }

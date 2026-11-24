@@ -35,6 +35,35 @@ struct CodexLimitsTests {
         }
     }
 
+    @Test func prefersNewestTimestampOverNewestFile() throws {
+        try withTemporaryDirectory { folder in
+            let resumed = weekly.replacingOccurrences(of: "09:59:00", with: "09:00:00")
+                .replacingOccurrences(of: "19.0", with: "42.0")
+            try fixture(resumed, in: folder, name: "resumed.jsonl", mtime: now)
+            try fixture(weekly, in: folder, name: "current.jsonl", mtime: now - 30)
+            #expect(CodexLimits.latest(sessionsRoot: folder, now: now) == .ok([
+                LimitWindow(name: "Weekly", usedPercent: 19, resetsAt: Date(timeIntervalSince1970: 1_795_663_841)),
+            ], asOf: now - 60))
+        }
+    }
+
+    @Test func dropsExpiredWindowsFromLatestRecord() throws {
+        try withTemporaryDirectory { folder in
+            let expired = weekly.replacingOccurrences(of: "1795663841", with: "1795514400")
+            let mixed = expired.replacingOccurrences(of: #""secondary":null"#, with:
+                #""secondary":{"used_percent":10,"window_minutes":300}"#)
+            try fixture(mixed, in: folder)
+            #expect(CodexLimits.latest(sessionsRoot: folder, now: now) == .ok([
+                LimitWindow(name: "5-hour", usedPercent: 10, resetsAt: nil),
+            ], asOf: now - 60))
+            try fixture(weekly.replacingOccurrences(of: "09:59:00", with: "09:58:00") + expired, in: folder)
+            guard case .noData = CodexLimits.latest(sessionsRoot: folder, now: now) else {
+                Issue.record("Expected no data when the latest record has only expired windows")
+                return
+            }
+        }
+    }
+
     @Test func skipsPartialLastLineAndReadsAcrossBlocks() throws {
         try withTemporaryDirectory { folder in
             let padding = "{\"padding\":\"" + String(repeating: "a", count: 65_350) + "\"}\n"

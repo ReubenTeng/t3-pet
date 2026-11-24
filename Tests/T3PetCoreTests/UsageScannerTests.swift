@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import T3PetCore
 
+@Suite(.serialized)
 struct UsageScannerTests {
     private var now: Date { Date(timeIntervalSince1970: 1_795_514_400) }
 
@@ -48,6 +49,60 @@ struct UsageScannerTests {
         }
     }
 
+    @Test func dedupesCodexTotalsAcrossScansAndStillCountsNewUsage() throws {
+        try withTemporaryDirectory { folder in
+            func event(total: Int) -> String {
+                #"{"type":"event_msg","timestamp":"2026-11-24T09:59:00Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":\#(total),"total_tokens":\#(total)},"last_token_usage":{"input_tokens":5}}}}"# + "\n"
+            }
+            let directory = folder.appendingPathComponent("codex")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent("counts.jsonl")
+            try Data((event(total: 5) + event(total: 5)).utf8).write(to: file)
+            try setMtime(file, to: now)
+            func input() throws -> Int {
+                try #require(scanner(folder).scan(now: now).first { $0.provider == .codex }).today.input
+            }
+            #expect(try input() == 5)
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data((event(total: 5) + event(total: 10)).utf8))
+            try setMtime(file, to: now + 1)
+            #expect(try input() == 10)
+        }
+    }
+
+    @Test func unreadableLogDoesNotStopEitherProvider() throws {
+        try withTemporaryDirectory { folder in
+            let readable = try copyFixture("claude/proj/a.jsonl", to: folder)
+            let unreadable = readable.deletingLastPathComponent().appendingPathComponent("unreadable.jsonl")
+            try FileManager.default.copyItem(at: readable, to: unreadable)
+            try FileManager.default.setAttributes([.posixPermissions: 0, .modificationDate: now], ofItemAtPath: unreadable.path)
+            _ = try copyFixture("codex/2026/11/24/rollout-x.jsonl", to: folder)
+            let totals = try scanner(folder).scan(now: now)
+            #expect(totals.map(\.today.input) == [11, 75])
+        }
+    }
+
+    @Test func pricesCachedUsageWhenRatesAppearAndDropsCorruptRates() throws {
+        try withTemporaryDirectory { folder in
+            _ = try copyFixture("claude/proj/a.jsonl", to: folder)
+            let rates = folder.appendingPathComponent("rates.json")
+            let reader = UsageScanner(claudeRoot: folder.appendingPathComponent("claude"),
+                                      codexRoot: folder.appendingPathComponent("codex"),
+                                      cacheFile: folder.appendingPathComponent("usage-cache.json"), ratesFile: rates)
+            func summary() throws -> UsageSummary {
+                try #require(reader.scan(now: now).first { $0.provider == .claude })
+            }
+            let unpriced = try summary()
+            #expect(unpriced.todayUSD == nil && unpriced.today.input == 11)
+            try FileManager.default.copyItem(at: usageFixtures.appendingPathComponent("rates.json"), to: rates)
+            #expect(try summary().todayUSD != nil)
+            try Data("corrupt".utf8).write(to: rates)
+            #expect(try summary() == unpriced)
+        }
+    }
+
     @Test func bucketsByRecordDateInLocalTime() throws {
         try withTemporaryDirectory { folder in
             let file = try copyFixture("claude/proj/a.jsonl", to: folder)
@@ -61,6 +116,26 @@ struct UsageScannerTests {
             let summary = try #require(scanner(folder, zone: "America/Los_Angeles").scan(now: scanDate).first { $0.provider == .claude })
             #expect(summary.today.input == 10)
             #expect(summary.week.input == 30)
+        }
+    }
+
+    @Test func defaultCalendarFollowsLocalTimeZoneChanges() throws {
+        let original = NSTimeZone.default
+        defer { NSTimeZone.default = original }
+        NSTimeZone.default = try #require(TimeZone(secondsFromGMT: 0))
+        try withTemporaryDirectory { folder in
+            let file = try copyFixture("claude/proj/a.jsonl", to: folder)
+            try Data(assistant("2026-11-24T00:30:00Z").utf8).write(to: file)
+            try setMtime(file, to: now)
+            let reader = UsageScanner(claudeRoot: folder.appendingPathComponent("claude"),
+                                      codexRoot: folder.appendingPathComponent("codex"),
+                                      cacheFile: folder.appendingPathComponent("cache.json"),
+                                      pricing: try Pricing(ratesFile: usageFixtures.appendingPathComponent("rates.json")))
+            #expect(try reader.scan(now: now).first { $0.provider == .claude }?.today.input == 5)
+            NSTimeZone.default = try #require(TimeZone(secondsFromGMT: -3600))
+            let totals = try #require(reader.scan(now: now).first { $0.provider == .claude })
+            #expect(totals.today.input == 0)
+            #expect(totals.week.input == 5)
         }
     }
 

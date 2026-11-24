@@ -10,6 +10,10 @@ public struct LimitWindow: Equatable, Sendable {
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
     }
+
+    public func isActive(at date: Date) -> Bool {
+        resetsAt.map { $0 > date } ?? true
+    }
 }
 
 public enum LimitStatus: Equatable, Sendable {
@@ -18,6 +22,8 @@ public enum LimitStatus: Equatable, Sendable {
 }
 
 public enum CodexLimits {
+    private typealias Reading = (windows: [LimitWindow], asOf: Date)
+
     private struct Record: Decodable {
         struct Payload: Decodable {
             struct Limits: Decodable {
@@ -48,26 +54,36 @@ public enum CodexLimits {
     }
 
     public static func latest(sessionsRoot: URL, now: Date) -> LimitStatus {
+        latest(files: recentJSONLFiles(in: sessionsRoot, now: now), now: now)
+    }
+
+    package static func latest(files: [LogFile], now: Date) -> LimitStatus {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let files = recentJSONLFiles(in: sessionsRoot, now: now).sorted {
+        let newestFirst = files.sorted {
             $0.modifiedAt == $1.modifiedAt ? $0.url.path > $1.url.path : $0.modifiedAt > $1.modifiedAt
         }
-        for file in files {
-            if let status = try? fromTail(file.url, match: { line -> LimitStatus? in
+        var latest: Reading?
+        for file in newestFirst {
+            if let latest, file.modifiedAt < latest.asOf { break }
+            if let reading = try? fromTail(file.url, match: { line -> Reading? in
                 guard line.range(of: limitMarker) != nil, let record = try? decoder.decode(Record.self, from: line),
                       record.type == "event_msg", record.payload.type == "token_count",
-                      let limits = record.payload.rateLimits else { return nil }
+                      let limits = record.payload.rateLimits, let timestamp = parseISO8601(record.timestamp) else { return nil }
                 let windows = [limits.primary?.window, limits.secondary?.window].compactMap { $0 }
-                return windows.isEmpty ? nil : .ok(windows, asOf: parseISO8601(record.timestamp) ?? now)
-            }) { return status }
+                return windows.isEmpty ? nil : (windows, timestamp)
+            }), latest.map({ reading.asOf > $0.asOf }) ?? true {
+                latest = reading
+            }
         }
-        return .noData("No rate limits in recent Codex logs")
+        guard let latest else { return .noData("No rate limits in recent Codex logs") }
+        let active = latest.windows.filter { $0.isActive(at: now) }
+        return active.isEmpty ? .noData("Codex rate limits have expired") : .ok(active, asOf: latest.asOf)
     }
 
     private static let limitMarker = Data(#""rate_limits""#.utf8)
 
-    private static func fromTail(_ url: URL, match: (Data) -> LimitStatus?) throws -> LimitStatus? {
+    private static func fromTail(_ url: URL, match: (Data) -> Reading?) throws -> Reading? {
         let file = try openLog(url)
         defer { try? file.close() }
         var end = try file.seekToEnd()

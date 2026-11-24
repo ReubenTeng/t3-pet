@@ -1,13 +1,21 @@
 import Foundation
 
 public protocol CommandRunner: Sendable {
-    func run(_ path: String, _ args: [String]) -> (status: Int32, stdout: Data)
+    func run(_ path: String, _ args: [String]) async -> (status: Int32, stdout: Data)
 }
 
 public struct ProcessRunner: CommandRunner {
     public init() {}
 
-    public func run(_ path: String, _ args: [String]) -> (status: Int32, stdout: Data) {
+    public func run(_ path: String, _ args: [String]) async -> (status: Int32, stdout: Data) {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: Self.runProcess(path, args))
+            }
+        }
+    }
+
+    private static func runProcess(_ path: String, _ args: [String]) -> (status: Int32, stdout: Data) {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(filePath: path)
@@ -93,11 +101,11 @@ public actor ClaudeLimits {
     }
 
     public func retry() {
-        if last?.poll.paused == true { last = nil }
+        last = nil
     }
 
     private static func request(now: Date, runner: any CommandRunner, http: any HTTPClient) async -> Poll {
-        let result = runner.run("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"])
+        let result = await runner.run("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"])
         guard result.status == 0 else { return Poll(status: .noData("Claude Keychain access unavailable"), paused: true) }
         guard let account = try? JSONDecoder().decode(Credentials.self, from: result.stdout).claudeAiOauth,
               !account.accessToken.isEmpty else { return Poll(status: .noData("Claude credentials unavailable")) }
