@@ -1,0 +1,85 @@
+# T3 Pet
+
+A small animated pet that floats above your windows and shows the state of your [T3 Code](https://github.com/pingdotgg/t3code) threads. It also shows your Claude and Codex usage.
+
+![Pets](docs/pets-preview.png)
+
+## What it shows
+
+The pet shows the most important state of all your threads:
+
+| State | Meaning |
+|---|---|
+| Needs input | A thread waits for your answer or approval. A red badge shows the count. |
+| Blocked | A run failed, and you did not open the thread after the failure. |
+| Ready | A run finished, and you did not open the thread after it finished. |
+| Running | An agent works. |
+| Idle | Nothing needs you. |
+| Sleeping | T3 Code is not running. |
+
+Hover over the pet or click it to open the tray. The tray lists the threads that need you, and it shows:
+
+- the Claude and Codex plan limits (5-hour and weekly), with the reset time
+- the token spend for today and for the last 7 days
+
+Click a thread in the tray to open it in T3 Code.
+
+## Install
+
+Requirements: macOS 15 or later, and Command Line Tools for Xcode 27.2 or later.
+
+1. Build the app:
+
+   ```sh
+   scripts/bundle.sh
+   ```
+
+2. Move `build/T3Pet.app` to `/Applications`.
+3. Open the app. A paw icon appears in the menu bar.
+4. To start the pet when you log in, select **Launch at Login** in the paw menu.
+
+### Claude plan limits
+
+The pet reads your Claude Code login from the macOS Keychain with `/usr/bin/security`. At the first read, macOS asks for permission. Click **Always Allow**. The pet keeps the token in memory only, and it never refreshes the token.
+
+If the token is expired, the tray shows "open Claude Code to refresh". Use Claude Code one time, then select **Retry Claude Usage** in the paw menu.
+
+## Use
+
+- **Show or hide the pet:** press Option+Shift+P, or use the paw menu.
+- **Move the pet:** drag it. The pet keeps its position.
+- **Change the pet or its size:** use the paw menu, or right-click the pet.
+- **Notifications:** select **Notify When Input Needed** in the paw menu to get a notification when a thread starts to wait for you.
+
+## Make your own pet
+
+Put a pet folder in `~/Library/Application Support/T3Pet/pets/<id>/`. A pet can use PNG sprite strips or ASCII text frames. Refer to [docs/pets.md](docs/pets.md) for the format.
+
+## Data and privacy
+
+The pet only reads these files. It never writes to them:
+
+- `~/.t3/userdata/statev2.sqlite` (thread state, opened read-only)
+- `~/.t3/userdata/server-runtime.json` (to find out if T3 Code runs)
+- `~/.t3/userdata/usage-model-rates.json` (model prices)
+- `~/.claude/projects/**/*.jsonl` and `~/.codex/sessions/**/*.jsonl` (token counts and Codex limits)
+
+The pet keeps its own data in `~/Library/Application Support/T3Pet/`. Its only network call is to the Claude usage endpoint, with your own Claude Code token.
+
+T3 Pet reads internal T3 Code files. A T3 Code update can change them. If the format changes, the pet shows the Blocked state and an explanation in the tray.
+
+## Development
+
+```sh
+scripts/test.sh                 # run the tests (do not use plain `swift test`; see the script)
+swift run T3Pet --dump-state    # print the thread states and exit
+swift run T3Pet --dump-usage    # print the token spend and exit
+swift run T3Pet --dump-limits --no-claude   # print the plan limits without the Keychain
+```
+
+Other development switches:
+
+- `--state-db <path>`: read a test database, not the real one.
+- `--no-claude` or `T3PET_NO_CLAUDE=1`: do not read the Claude Keychain item.
+
+The design is in `docs/superpowers/specs/2026-11-24-t3-pet-design.md`.
