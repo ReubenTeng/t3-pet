@@ -1,6 +1,7 @@
 import Foundation
 import SQLite3
 import Testing
+@testable import T3Pet
 @testable import T3PetCore
 
 struct T3TurnUsageTests {
@@ -53,14 +54,56 @@ struct T3TurnUsageTests {
     private func withDatabase(sql: String = "", _ test: (URL) throws -> Void) throws {
         try withTemporaryDirectory { folder in
             let file = folder.appendingPathComponent("statev2.sqlite")
-            var connection: OpaquePointer?
-            try #require(sqlite3_open(file.path, &connection) == SQLITE_OK)
-            let result = sqlite3_exec(connection, schema + "\n" + sql, nil, nil, nil)
-            let message = String(cString: sqlite3_errmsg(connection))
-            sqlite3_close(connection)
-            try #require(result == SQLITE_OK, "\(message)")
+            try withConnection(to: file) { try execute(schema + "\n" + sql, on: $0) }
             try test(file)
         }
+    }
+
+    private func withConnection(to file: URL, _ action: (OpaquePointer) throws -> Void) throws {
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        try #require(sqlite3_open(file.path, &connection) == SQLITE_OK)
+        try action(#require(connection))
+    }
+
+    private func execute(_ sql: String, on connection: OpaquePointer) throws {
+        let result = sqlite3_exec(connection, sql, nil, nil, nil)
+        try #require(result == SQLITE_OK, "\(String(cString: sqlite3_errmsg(connection)))")
+    }
+
+    @Test func refreshesThreadUsageOnConsecutiveReadsWhenDatabaseChanges() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("statev2.sqlite")
+        try withConnection(to: file) { try execute(schema, on: $0) }
+        let worker = UsageWorker(paths: AppPaths(home: folder, fixture: file))
+        #expect(await worker.read().threads.contextWarnings == ["t": 85])
+
+        try withConnection(to: file) { connection in
+            try execute("UPDATE orchestration_v2_projection_provider_threads SET payload_json = '{}' WHERE provider_thread_id = 'p-cx'", on: connection)
+        }
+        try FileManager.default.setAttributes([.modificationDate: Date.now - 10], ofItemAtPath: file.path)
+        #expect(await worker.read().threads.contextWarnings.isEmpty)
+    }
+
+    @Test func retriesThreadUsageAfterBusyReadWithoutDatabaseChanges() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("statev2.sqlite")
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        try #require(sqlite3_open(file.path, &connection) == SQLITE_OK)
+        let writer = try #require(connection)
+        try execute(schema + "\nBEGIN EXCLUSIVE;", on: writer)
+        let revision = try #require(FileStamp(file.path))
+        let worker = UsageWorker(paths: AppPaths(home: folder, fixture: file))
+        #expect(await worker.read().threads.contextWarnings.isEmpty)
+
+        try execute("ROLLBACK;", on: writer)
+        try #require(FileStamp(file.path) == revision)
+        #expect(await worker.read().threads.contextWarnings == ["t": 85])
     }
 
     @Test func subtractsBothClaudeCacheCountsFromInput() throws {

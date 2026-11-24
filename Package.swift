@@ -8,6 +8,6 @@ let package = Package(
     targets: [
         .target(name: "T3PetCore"),
         .executableTarget(name: "T3Pet", dependencies: ["T3PetCore"], resources: [.copy("Resources/Pets")]),
-        .testTarget(name: "T3PetCoreTests", dependencies: ["T3PetCore"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "T3PetCoreTests", dependencies: ["T3PetCore", "T3Pet"], resources: [.copy("Fixtures")]),
     ]
 )

@@ -36,9 +36,8 @@ private actor PollWorker {
     func reloadPets() -> (pets: [Pet], issues: [PetLoadIssue]) { library.reload() }
 }
 
-private actor UsageWorker {
+actor UsageWorker {
     let paths: AppPaths
-    private var lastThreadRead: ContinuousClock.Instant?
     private var threadRevision: (db: FileStamp, wal: FileStamp?)?
     private var threadUsage: ThreadUsage?
     private var contextWarnings: [String: Int] = [:]
@@ -67,8 +66,6 @@ private actor UsageWorker {
     }
 
     private func refreshThreadUsage(since: Date) {
-        let instant = ContinuousClock().now
-        guard lastThreadRead.map({ $0.duration(to: instant) >= .seconds(60) }) ?? true else { return }
         let path = paths.database.path
         guard let db = FileStamp(path) else {
             threadUsage = nil
@@ -78,18 +75,15 @@ private actor UsageWorker {
         }
         let wal = FileStamp(path + "-wal")
         guard threadRevision?.db != db || threadRevision?.wal != wal else { return }
-        lastThreadRead = instant
-        threadRevision = (db, wal)
         let log = Logger(subsystem: "dev.t3pet.T3Pet", category: "usage")
         do {
-            threadUsage = try T3TurnUsage.byThread(database: paths.database, since: since, pricing: scanner.pricing())
+            let usage = try T3TurnUsage.byThread(database: paths.database, since: since, pricing: scanner.pricing())
+            let warnings = try ProviderThreadContext.readWarnings(database: paths.database)
+            threadUsage = usage
+            contextWarnings = warnings
+            threadRevision = (db, wal)
         } catch {
-            log.error("Thread cost read failed: \(String(describing: error), privacy: .public)")
-        }
-        do {
-            contextWarnings = try ProviderThreadContext.readWarnings(database: paths.database)
-        } catch {
-            log.error("Thread context read failed: \(String(describing: error), privacy: .public)")
+            log.error("Thread usage read failed: \(String(describing: error), privacy: .public)")
         }
     }
 
