@@ -1,0 +1,57 @@
+{
+  "id": "tee",
+  "name": "Tee",
+  "kind": "ascii",
+  "size": [
+    96,
+    84
+  ],
+  "scale": 1,
+  "color": "#7CFC9A",
+  "states": {
+    "idle": {
+      "frames": "idle.txt",
+      "count": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "running": {
+      "frames": "running.txt",
+      "count": 6,
+      "fps": 10,
+      "loop": true
+    },
+    "needs_input": {
+      "frames": "needs_input.txt",
+      "count": 4,
+      "fps": 8,
+      "loop": true,
+      "color": "#FFB020"
+    },
+    "ready": {
+      "frames": "ready.txt",
+      "count": 6,
+      "fps": 10,
+      "loop": true
+    },
+    "blocked": {
+      "frames": "blocked.txt",
+      "count": 2,
+      "fps": 3,
+      "loop": true,
+      "color": "#FF5A5A"
+    },
+    "warning": {
+      "frames": "warning.txt",
+      "count": 2,
+      "fps": 4,
+      "loop": true
+    },
+    "sleeping": {
+      "frames": "sleeping.txt",
+      "count": 2,
+      "fps": 2,
+      "loop": true
+    }
+  }
+}

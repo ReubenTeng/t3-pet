@@ -1,0 +1,54 @@
+{
+  "id": "byte",
+  "name": "Byte",
+  "kind": "sprite",
+  "size": [
+    32,
+    32
+  ],
+  "scale": 2,
+  "states": {
+    "idle": {
+      "frames": "idle.png",
+      "count": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "running": {
+      "frames": "running.png",
+      "count": 6,
+      "fps": 10,
+      "loop": true
+    },
+    "needs_input": {
+      "frames": "needs_input.png",
+      "count": 4,
+      "fps": 8,
+      "loop": true
+    },
+    "ready": {
+      "frames": "ready.png",
+      "count": 6,
+      "fps": 10,
+      "loop": true
+    },
+    "blocked": {
+      "frames": "blocked.png",
+      "count": 2,
+      "fps": 3,
+      "loop": true
+    },
+    "warning": {
+      "frames": "warning.png",
+      "count": 2,
+      "fps": 4,
+      "loop": true
+    },
+    "sleeping": {
+      "frames": "sleeping.png",
+      "count": 2,
+      "fps": 2,
+      "loop": true
+    }
+  }
+}
