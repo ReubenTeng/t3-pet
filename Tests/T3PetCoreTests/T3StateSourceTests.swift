@@ -115,6 +115,28 @@ struct T3StateSourceTests {
         }
     }
 
+    @Test func suppressesFinishNotificationsAfterServerPIDChanges() throws {
+        try withFixture(sql: thread("A") + run("A", 1, "running")) { folder in
+            let source = source(folder, alive: { _ in true })
+            let previous = source.read(now: now)
+            #expect(previous.petState == .running)
+
+            try Data(#"{"pid":456}"#.utf8).write(to: folder.appendingPathComponent("server-runtime.json"))
+            let restarted = source.read(now: now)
+            #expect(restarted != previous)
+
+            var writer: OpaquePointer?
+            defer { sqlite3_close(writer) }
+            try #require(sqlite3_open(folder.appendingPathComponent("statev2.sqlite").path, &writer) == SQLITE_OK)
+            let recover = "UPDATE orchestration_v2_projection_runs SET status = 'failed', completed_at = '\(date)';"
+            try #require(sqlite3_exec(writer, recover, nil, nil, nil) == SQLITE_OK)
+            let recovered = source.read(now: now + 1)
+            #expect(recovered.petState == .blocked)
+            #expect(StateRules.finishedThreads(previous: previous, current: recovered).isEmpty)
+            #expect(StateRules.finishedThreads(previous: restarted, current: recovered).map(\.id) == ["A"])
+        }
+    }
+
     @Test func unavailableDatabaseWhileRunningUsesBusyGracePeriod() throws {
         try withFixture(sql: thread("A") + run("A", 1, "running")) { folder in
             let source = source(folder, alive: { _ in true })

@@ -10,7 +10,8 @@ public enum StateRules {
     }
 
     public static func finishedThreads(previous: PetSnapshot?, current: PetSnapshot) -> [ThreadSummary] {
-        guard let previous, previous.source == .ok, current.source == .ok else { return [] }
+        guard let previous, previous.source == .ok, current.source == .ok,
+              previous.t3PID == current.t3PID else { return [] }
         let running = Set(previous.threads.lazy.filter { $0.state == .running }.map(\.id))
         return current.threads.filter { ($0.state == .ready || $0.state == .blocked) && running.contains($0.id) }
     }
@@ -53,7 +54,7 @@ public enum StateRules {
         }
     }
 
-    public static func snapshot(rows: [ThreadRow], now: Date, source: SourceStatus) -> PetSnapshot {
+    public static func snapshot(rows: [ThreadRow], now: Date, source: SourceStatus, t3PID: Int32? = nil) -> PetSnapshot {
         let threads = summarize(rows, now: now, t3Running: source == .ok)
         let petState: ThreadState = switch source {
         case .ok: threads.first?.state ?? .idle
@@ -61,6 +62,6 @@ public enum StateRules {
         case .error: .blocked
         }
         return PetSnapshot(threads: threads, petState: petState,
-                           needsInputCount: threads.filter { $0.state == .needsInput }.count, source: source)
+                           needsInputCount: threads.filter { $0.state == .needsInput }.count, source: source, t3PID: t3PID)
     }
 }

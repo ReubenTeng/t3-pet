@@ -49,6 +49,7 @@ public struct PetSnapshot: Equatable, Sendable {
     public let petState: ThreadState
     public let needsInputCount: Int
     public let source: SourceStatus
+    package let t3PID: Int32?
 }
 
 func parseISO8601(_ string: String?) -> Date? {

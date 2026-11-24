@@ -9,7 +9,7 @@ struct TrayModelTests {
     }
 
     private func snapshot(_ rows: [ThreadSummary]) -> PetSnapshot {
-        PetSnapshot(threads: rows, petState: rows.map(\.state).max() ?? .idle, needsInputCount: 0, source: .ok)
+        PetSnapshot(threads: rows, petState: rows.map(\.state).max() ?? .idle, needsInputCount: 0, source: .ok, t3PID: nil)
     }
 
     @Test func groupsActiveSectionsByPriority() {

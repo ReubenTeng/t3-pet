@@ -69,20 +69,21 @@ public final class T3StateSource {
         self.processIDs = processIDs
     }
 
-    private func t3IsRunning() -> Bool {
+    private func t3ProcessID() -> Int32? {
         do {
             let data = try Data(contentsOf: runtimeFile)
             let runtime = try JSONDecoder().decode(Runtime.self, from: data)
-            return runtime.pid > 0 && isProcessAlive(runtime.pid)
+            return runtime.pid > 0 && isProcessAlive(runtime.pid) ? runtime.pid : nil
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return processIDs().contains { $0 > 0 && isProcessAlive($0) }
+            return processIDs().first { $0 > 0 && isProcessAlive($0) }
         } catch {
-            return false
+            return nil
         }
     }
 
     public func read(now: Date) -> PetSnapshot {
-        let running = t3IsRunning()
+        let pid = t3ProcessID()
+        let running = pid != nil
         let status: SourceStatus = running ? .ok : .t3NotRunning
         let path = database.path
         if running == false, FileManager.default.fileExists(atPath: path + "-shm") == false {
@@ -92,7 +93,8 @@ public final class T3StateSource {
         }
         let dbStamp = FileStamp(path)
         let walStamp = FileStamp(path + "-wal")
-        if let cached, let lastGood, lastGood.source == status, cached.db == dbStamp, cached.wal == walStamp,
+        if let cached, let lastGood, lastGood.t3PID == pid, lastGood.source == status,
+           cached.db == dbStamp, cached.wal == walStamp,
            cached.readAt <= now, now < cached.expiresAt {
             return lastGood
         }
@@ -115,7 +117,7 @@ public final class T3StateSource {
                 }
                 cached = (dbStamp, walStamp, now, expiresAt)
             }
-            return remember(StateRules.snapshot(rows: rows, now: now, source: status))
+            return remember(StateRules.snapshot(rows: rows, now: now, source: status, t3PID: pid))
         } catch let error as SQLiteError where !running && error.cannotOpen {
             schemaChecked = false
             return remember(StateRules.snapshot(rows: [], now: now, source: status))
