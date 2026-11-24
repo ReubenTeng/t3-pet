@@ -29,6 +29,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private func fill(_ menu: NSMenu, includeQuit: Bool) {
         menu.removeAllItems()
         menu.addItem(makeItem(Settings.hidden ? "Show Pet" : "Hide Pet", #selector(togglePet)))
+        let nextWaitingThread = makeItem("Open Next Waiting Thread", #selector(openNextWaitingThread), key: "o")
+        nextWaitingThread.keyEquivalentModifierMask = [.option, .shift]
+        nextWaitingThread.isEnabled = controller.snapshot.needsInputCount > 0
+        menu.addItem(nextWaitingThread)
 
         let pets = NSMenu()
         pets.autoenablesItems = false
@@ -92,6 +96,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func togglePet() { controller.toggleVisibility() }
+    @objc private func openNextWaitingThread() { controller.openNextWaitingThread() }
     @objc private func toggleNotifications() { controller.toggleNotifications() }
     @objc private func toggleLimitNotifications() { controller.toggleLimitNotifications() }
     @objc private func retryClaude() { controller.retryClaude() }

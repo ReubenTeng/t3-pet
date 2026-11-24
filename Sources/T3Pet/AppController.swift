@@ -121,7 +121,8 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu = MenuBarController(controller: self)
-        hotkey = Hotkey { [weak self] in self?.toggleVisibility() }
+        hotkey = Hotkey(togglePet: { [weak self] in self?.toggleVisibility() },
+                        openNextWaitingThread: { [weak self] in self?.openNextWaitingThread() })
         notifications?.delegate = self
         panel.onClick = { [weak self] in self?.toggleTray() }
         panel.onHover = { [weak self] overPet in self?.scheduleTray(overPet: overPet) }
@@ -164,6 +165,27 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
             if currentPet != nil { panel.show() }
             startPolling()
         }
+    }
+
+    func openNextWaitingThread() {
+        if Settings.hidden {
+            Task {
+                let current = await worker.readState()
+                if Settings.hidden { snapshot = current }
+                openWaitingThread(in: current)
+            }
+        } else {
+            openWaitingThread(in: snapshot)
+        }
+    }
+
+    private func openWaitingThread(in current: PetSnapshot) {
+        guard let thread = StateRules.nextWaitingThread(in: current.threads) else {
+            NSSound.beep()
+            return
+        }
+        tray.dismiss()
+        ThreadOpener.open(threadId: thread.id)
     }
 
     func choosePet(_ id: String) {

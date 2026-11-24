@@ -47,6 +47,7 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 ## Use
 
 - **Show or hide the pet:** press Option+Shift+P, or use the paw menu.
+- **Open the next waiting thread:** press Option+Shift+O to open the thread that has waited the longest.
 - **Move the pet:** drag it. The pet keeps its position.
 - **Change the pet or its size:** use the paw menu, or right-click the pet.
 - **Notifications:** select **Notify When Input Needed** in the paw menu to get a notification when a thread starts to wait for you.

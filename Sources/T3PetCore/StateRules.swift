@@ -3,6 +3,12 @@ import Foundation
 public enum StateRules {
     public static let staleInterval: TimeInterval = 2 * 3600
 
+    public static func nextWaitingThread(in threads: [ThreadSummary]) -> ThreadSummary? {
+        threads.lazy.filter { $0.state == .needsInput }.min { lhs, rhs in
+            (lhs.updatedAt, lhs.id) < (rhs.updatedAt, rhs.id)
+        }
+    }
+
     public static func state(of row: ThreadRow, now: Date, t3Running: Bool) -> (ThreadState, stale: Bool) {
         if row.hasPendingRequest || row.latestRunStatus == .waiting { return (.needsInput, false) }
         let visitedAt = row.lastVisitedAt ?? .distantPast

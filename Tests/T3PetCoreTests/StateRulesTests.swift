@@ -28,6 +28,17 @@ struct StateRulesTests {
         #expect(state(row(status: .waiting)) == .needsInput)
     }
 
+    @Test func nextWaitingThreadUsesOldestUpdateThenID() {
+        let threads = StateRules.summarize([
+            row("later", status: .waiting),
+            row("z", status: .waiting, updatedAt: now - 60),
+            row("a", status: .waiting, updatedAt: now - 60),
+            row("oldest", status: .running, updatedAt: now - 120),
+        ], now: now, t3Running: true)
+        #expect(StateRules.nextWaitingThread(in: threads)?.id == "a")
+        #expect(StateRules.nextWaitingThread(in: threads.filter { $0.state == .running }) == nil)
+    }
+
     @Test func failedUnvisitedIsBlocked() {
         #expect(state(row(status: .failed, completedAt: now, visitedAt: now - 3600)) == .blocked)
         #expect(state(row(status: .failed, completedAt: now, visitedAt: now + 300)) == .idle)
