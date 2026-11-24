@@ -39,6 +39,11 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: "notifyHighLimits") }
     }
 
+    static var notifyRunsFinish: Bool {
+        get { UserDefaults.standard.bool(forKey: "notifyRunsFinish") }
+        set { UserDefaults.standard.set(newValue, forKey: "notifyRunsFinish") }
+    }
+
     static var origin: CGPoint? {
         get { UserDefaults.standard.string(forKey: "petOrigin").map(NSPointFromString) }
         set { UserDefaults.standard.set(newValue.map(NSStringFromPoint), forKey: "petOrigin") }

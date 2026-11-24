@@ -39,6 +39,27 @@ struct StateRulesTests {
         #expect(StateRules.nextWaitingThread(in: threads.filter { $0.state == .running }) == nil)
     }
 
+    @Test func onlyRunningToReadyOrBlockedFinishesWithT3Running() {
+        let previous = StateRules.snapshot(rows: [
+            row("done", status: .running), row("failed", status: .running),
+            row("still-running", status: .running), row("now-idle", status: .running),
+            row("now-waiting", status: .running), row("was-waiting", status: .waiting),
+        ], now: now, source: .ok)
+        let rows = [
+            row("done", status: .completed, completedAt: now), row("failed", status: .failed, completedAt: now),
+            row("still-running", status: .running), row("now-idle"), row("now-waiting", status: .waiting),
+            row("was-waiting", status: .completed, completedAt: now), row("new", status: .failed, completedAt: now),
+        ]
+        let current = StateRules.snapshot(rows: rows, now: now, source: .ok)
+        let finished = StateRules.finishedThreads(previous: previous, current: current)
+        #expect(finished.map(\.id) == ["failed", "done"])
+        #expect(finished.map(\.state) == [.blocked, .ready])
+        #expect(StateRules.finishedThreads(previous: nil, current: current).isEmpty)
+        #expect(StateRules.finishedThreads(previous: current, current: current).isEmpty)
+        let stopped = StateRules.snapshot(rows: rows, now: now, source: .t3NotRunning)
+        #expect(StateRules.finishedThreads(previous: previous, current: stopped).isEmpty)
+    }
+
     @Test func failedUnvisitedIsBlocked() {
         #expect(state(row(status: .failed, completedAt: now, visitedAt: now - 3600)) == .blocked)
         #expect(state(row(status: .failed, completedAt: now, visitedAt: now + 300)) == .idle)

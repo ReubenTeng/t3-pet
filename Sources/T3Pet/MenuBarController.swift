@@ -74,6 +74,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         limitNotifications.isEnabled = controller.canNotify
         limitNotifications.state = Settings.notifyHighLimits ? .on : .off
         menu.addItem(limitNotifications)
+        let finishNotifications = makeItem("Notify When Runs Finish", #selector(toggleFinishNotifications))
+        finishNotifications.isEnabled = controller.canNotify
+        finishNotifications.state = Settings.notifyRunsFinish ? .on : .off
+        menu.addItem(finishNotifications)
         let retry = makeItem("Retry Claude Usage", #selector(retryClaude))
         retry.isEnabled = controller.canRetryClaude
         menu.addItem(retry)
@@ -99,6 +103,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func openNextWaitingThread() { controller.openNextWaitingThread() }
     @objc private func toggleNotifications() { controller.toggleNotifications() }
     @objc private func toggleLimitNotifications() { controller.toggleLimitNotifications() }
+    @objc private func toggleFinishNotifications() { controller.toggleFinishNotifications() }
     @objc private func retryClaude() { controller.retryClaude() }
     @objc private func openPets() { controller.openPetsFolder() }
     @objc private func quit() { NSApp.terminate(nil) }

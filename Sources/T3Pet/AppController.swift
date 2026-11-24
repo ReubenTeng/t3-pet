@@ -254,6 +254,12 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         requestNotifications()
     }
 
+    func toggleFinishNotifications() {
+        guard canNotify else { return }
+        Settings.notifyRunsFinish.toggle()
+        if Settings.notifyRunsFinish { requestNotifications() }
+    }
+
     private func requestNotifications() {
         guard let notifications else { return }
         Task {
@@ -476,6 +482,12 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
             guard !Settings.hidden else { return }
             if next != snapshot || previousNeedsInput == nil {
                 notifyNewRequests(in: next)
+                if Settings.notifyRunsFinish {
+                    for thread in StateRules.finishedThreads(previous: snapshot, current: next) {
+                        let outcome = thread.state == .ready ? "Finished" : "Failed"
+                        postNotification(title: "\(outcome): \(thread.title)", threadID: thread.id)
+                    }
+                }
                 if next != snapshot { snapshot = next }
             }
             updatePetState()

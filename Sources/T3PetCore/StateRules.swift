@@ -9,6 +9,12 @@ public enum StateRules {
         }
     }
 
+    public static func finishedThreads(previous: PetSnapshot?, current: PetSnapshot) -> [ThreadSummary] {
+        guard let previous, previous.source == .ok, current.source == .ok else { return [] }
+        let running = Set(previous.threads.lazy.filter { $0.state == .running }.map(\.id))
+        return current.threads.filter { ($0.state == .ready || $0.state == .blocked) && running.contains($0.id) }
+    }
+
     public static func state(of row: ThreadRow, now: Date, t3Running: Bool) -> (ThreadState, stale: Bool) {
         if row.hasPendingRequest || row.latestRunStatus == .waiting { return (.needsInput, false) }
         let visitedAt = row.lastVisitedAt ?? .distantPast
