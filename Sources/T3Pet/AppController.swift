@@ -1,6 +1,8 @@
 import AppKit
 import OSLog
+import SwiftUI
 import T3PetCore
+import UserNotifications
 
 struct AppPaths {
     let home: URL
@@ -70,7 +72,7 @@ private actor UsageWorker {
 }
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, ObservableObject {
+final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UNUserNotificationCenterDelegate {
     @Published private(set) var snapshot = StateRules.snapshot(rows: [], now: .now, source: .ok)
     @Published private(set) var usage: [UsageSummary] = []
     @Published private(set) var usageUnavailable = false
@@ -92,6 +94,8 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject {
     private let claude: ClaudeLimits?
     private let log = Logger(subsystem: "dev.t3pet.T3Pet", category: "App")
     private let panel = PetPanel()
+    private lazy var tray = TrayPanel()
+    private var hoverTimer: Timer?
     private var menu: MenuBarController?
     private var hotkey: Hotkey?
     private var timers: [Timer] = []
@@ -116,6 +120,9 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu = MenuBarController(controller: self)
         hotkey = Hotkey { [weak self] in self?.toggleVisibility() }
+        UNUserNotificationCenter.current().delegate = self
+        panel.onClick = { [weak self] in self?.openTray() }
+        panel.onHover = { [weak self] overPet in self?.scheduleTray(overPet: overPet) }
         panel.onContextMenu = { [weak self] event in
             guard let self, let menu else { return }
             NSMenu.popUpContextMenu(menu.makeMenu(includeQuit: false), with: event, for: panel.petView)
@@ -131,6 +138,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func applicationWillTerminate(_ notification: Notification) {
         stopPolling()
+        tray.dismiss()
         hotkey?.stop()
         for (center, observer) in observers { center.removeObserver(observer) }
     }
@@ -147,6 +155,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject {
         if Settings.hidden {
             stopPolling()
             panel.hide()
+            tray.dismiss()
         } else {
             reloadPets()
             if currentPet != nil { panel.show() }
@@ -155,16 +164,79 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func choosePet(_ id: String) {
+        tray.dismiss()
         Settings.petID = id
         applyPet()
     }
 
     func chooseSize(_ size: Settings.PetSize) {
+        tray.dismiss()
         Settings.petSize = size
         if let currentPet { panel.resize(for: currentPet) }
     }
 
-    func toggleNotifications() { Settings.notifyNeedsInput.toggle() }
+    func toggleNotifications() {
+        Settings.notifyNeedsInput.toggle()
+        guard Settings.notifyNeedsInput else { return }
+        Task {
+            do {
+                _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            } catch {
+                log.error("Could not request notifications: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let threadID = response.notification.request.content.userInfo["threadId"] as? String else { return }
+        await ThreadOpener.open(threadId: threadID)
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions { [.banner, .sound] }
+
+    private func notifyNewRequests(in next: PetSnapshot) {
+        guard Settings.notifyNeedsInput, next.source == .ok else { return }
+        let previous = Set(snapshot.threads.filter { $0.state == .needsInput }.map(\.id))
+        for thread in next.threads where thread.state == .needsInput && !previous.contains(thread.id) {
+            let content = UNMutableNotificationContent()
+            content.title = "\(thread.title) needs your input"
+            content.sound = .default
+            content.userInfo = ["threadId": thread.id]
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            Task {
+                do {
+                    try await UNUserNotificationCenter.current().add(request)
+                } catch {
+                    log.error("Could not post notification: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+        }
+    }
+
+    private func scheduleTray(overPet: Bool) {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        guard overPet, !tray.isVisible else { return }
+        let timer = Timer(timeInterval: 0.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.openTray() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hoverTimer = timer
+    }
+
+    private func openTray() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        tray.show(nextTo: panel, content: LiveTrayContent(controller: self) { [weak self] id in
+            self?.tray.dismiss()
+            ThreadOpener.open(threadId: id)
+        })
+    }
 
     func openPetsFolder() {
         do {
@@ -268,7 +340,8 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject {
         Task {
             let next = await worker.readState()
             stateInFlight = false
-            guard next != snapshot else { return }
+            guard !Settings.hidden, next != snapshot else { return }
+            notifyNewRequests(in: next)
             snapshot = next
             updatePetState()
         }
@@ -318,5 +391,15 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func updatePetState() {
         panel.petView.setState(snapshot.petState, needsInputCount: snapshot.needsInputCount, warning: warning)
+    }
+}
+
+private struct LiveTrayContent: View {
+    @ObservedObject var controller: AppController
+    let openThread: (String) -> Void
+
+    var body: some View {
+        TrayView(snapshot: controller.snapshot, usage: controller.usage, limits: controller.limits,
+                 usageUnavailable: controller.usageUnavailable, openThread: openThread)
     }
 }

@@ -1,0 +1,169 @@
+import SwiftUI
+import T3PetCore
+
+struct TrayView: View {
+    let snapshot: PetSnapshot
+    let usage: [UsageSummary]
+    let limits: [Provider: LimitStatus]
+    let usageUnavailable: Bool
+    let openThread: (String) -> Void
+
+    var body: some View {
+        ScrollView { contents }
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
+    }
+
+    var contents: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch snapshot.source {
+            case .ok:
+                if snapshot.petState == .idle { Text("No threads need attention.").foregroundStyle(.secondary) }
+            case .t3NotRunning:
+                Label("T3 Code is not running", systemImage: "moon.zzz").foregroundStyle(.secondary)
+            case .error(let text):
+                Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            ForEach(TrayModel.build(snapshot).sections) { section in
+                VStack(alignment: .leading, spacing: 3) {
+                    sectionLabel(section.state.trayTitle, color: section.state.trayColor)
+                    ForEach(section.rows) { thread in
+                        TrayThreadRow(thread: thread) { openThread(thread.id) }
+                    }
+                    if section.hiddenCount > 0 {
+                        Text("\(section.hiddenCount) more running")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Divider()
+            sectionLabel("Usage")
+            ForEach(Provider.allCases, id: \.self) { provider in
+                providerUsage(provider)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func sectionLabel(_ title: String, color: Color = .secondary) -> some View {
+        Text(title.uppercased())
+            .font(.system(.caption2, design: .monospaced, weight: .semibold))
+            .tracking(0.65)
+            .foregroundStyle(color)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func providerUsage(_ provider: Provider) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(provider == .claude ? "Claude" : "Codex").font(.callout.weight(.semibold))
+            switch limits[provider] {
+            case .ok(let windows, _):
+                ForEach(windows.indices, id: \.self) { index in limitBar(windows[index]) }
+            case .noData(let reason):
+                Text("No data: \(reason)").font(.caption).foregroundStyle(.secondary)
+            case nil:
+                Text("Checking limits…").font(.caption).foregroundStyle(.secondary)
+            }
+            if let spend = usage.first(where: { $0.provider == provider }) {
+                Text("Today \(cost(spend.todayUSD)) · 7d \(cost(spend.weekUSD))")
+                    .help(tokens(spend))
+                    .accessibilityHint(tokens(spend))
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            } else {
+                Text(usageUnavailable ? "Spend unavailable" : "Scanning…")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func limitBar(_ window: LimitWindow) -> some View {
+        let used = window.usedPercent.formatted(.number.precision(.fractionLength(0...1))) + "%"
+        let warning = window.usedPercent >= 90
+        return HStack(spacing: 8) {
+            Text(window.name).frame(width: 49, alignment: .leading)
+            ProgressView(value: min(max(window.usedPercent, 0), 100), total: 100)
+                .controlSize(.small)
+                .tint(warning ? .orange : .accentColor)
+                .accessibilityLabel(window.name)
+            Text(used).monospacedDigit().foregroundStyle(warning ? Color.orange : Color.primary)
+            Text(window.resetsAt.map { $0.formatted(.dateTime.month(.abbreviated).day().hour().minute()) } ?? "—")
+                .foregroundStyle(.secondary).lineLimit(1)
+                .accessibilityLabel(window.resetsAt.map { "Resets \($0.formatted())" } ?? "No reset time")
+        }
+        .font(.caption)
+    }
+
+    private func cost(_ value: Double?) -> String {
+        value.map { $0.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US"))) } ?? "—"
+    }
+
+    private func tokens(_ spend: UsageSummary) -> String {
+        "Today: \(spend.today.total.formatted()) tokens (\(spend.todayUnpricedTokens.formatted()) unpriced). " +
+            "7 days: \(spend.week.total.formatted()) tokens (\(spend.unpricedTokens.formatted()) unpriced)."
+    }
+}
+
+private struct TrayThreadRow: View {
+    let thread: ThreadSummary
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: thread.state.traySymbol)
+                    .foregroundStyle(thread.state.trayColor)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(thread.title).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.tail)
+                    HStack(spacing: 5) {
+                        if let project = thread.projectName { Text(project).lineLimit(1) }
+                        if thread.fromSubagent { Text("(subagent)") }
+                        if thread.isStale { Text("stale?") }
+                        Spacer(minLength: 0)
+                        Text(thread.updatedAt, style: .relative).monospacedDigit().lineLimit(1).fixedSize()
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private extension ThreadState {
+    var trayTitle: String {
+        switch self {
+        case .needsInput: "Needs input"
+        case .blocked: "Blocked"
+        case .ready: "Ready"
+        case .running: "Running"
+        case .idle, .sleeping: ""
+        }
+    }
+
+    var traySymbol: String {
+        switch self {
+        case .needsInput: "exclamationmark.bubble.fill"
+        case .blocked: "xmark.octagon.fill"
+        case .ready: "checkmark.circle.fill"
+        case .running: "circle.dotted"
+        case .idle, .sleeping: "circle"
+        }
+    }
+
+    var trayColor: Color {
+        switch self {
+        case .needsInput: .red
+        case .blocked: .orange
+        case .ready: .green
+        case .running: .blue
+        case .idle, .sleeping: .secondary
+        }
+    }
+}

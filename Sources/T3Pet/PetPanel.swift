@@ -5,12 +5,14 @@ import T3PetCore
 final class PetPanel: NSPanel {
     let petView = PetView()
     var onClick: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
     var onContextMenu: ((NSEvent) -> Void)?
 
     private var globalMouse: Any?
     private var localMouse: Any?
     private var press: (mouse: CGPoint, origin: CGPoint)?
     private var dragging = false
+    private var isHovering = false
 
     init() {
         super.init(contentRect: CGRect(x: 0, y: 0, width: 64, height: 64),
@@ -77,6 +79,7 @@ final class PetPanel: NSPanel {
         localMouse = nil
         press = nil
         dragging = false
+        setHovering(false)
         orderOut(nil)
     }
 
@@ -85,10 +88,18 @@ final class PetPanel: NSPanel {
         let point = petView.convert(convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
         let ignore = !petView.takesMouse(at: point)
         if ignoresMouseEvents != ignore { ignoresMouseEvents = ignore }
+        setHovering(!ignore)
     }
 
     private func beginPress() {
+        setHovering(false)
         press = (NSEvent.mouseLocation, frame.origin)
+    }
+
+    private func setHovering(_ value: Bool) {
+        guard value != isHovering else { return }
+        isHovering = value
+        onHover?(value)
     }
 
     private func movePress() {
