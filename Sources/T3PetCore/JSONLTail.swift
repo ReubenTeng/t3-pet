@@ -43,10 +43,11 @@ package struct LogFile {
     let modifiedAt: Date
 }
 
-package func recentJSONLFiles(in root: URL, now: Date) -> [LogFile] {
+package func recentJSONLFiles(in root: URL, now: Date, recursive: Bool = true) -> [LogFile] {
     let cutoff = now - 8 * 86_400
+    let options: FileManager.DirectoryEnumerationOptions = recursive ? .skipsHiddenFiles : [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
     guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil,
-                                                       options: [.skipsHiddenFiles]) else { return [] }
+                                                       options: options) else { return [] }
     return entries.compactMap { entry in
         guard let url = entry as? URL, url.pathExtension == "jsonl" else { return nil }
         var info = stat()

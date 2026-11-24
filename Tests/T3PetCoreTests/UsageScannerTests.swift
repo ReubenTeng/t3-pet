@@ -10,6 +10,7 @@ struct UsageScannerTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: zone)!
         return UsageScanner(claudeRoot: folder.appendingPathComponent("claude"), codexRoot: folder.appendingPathComponent("codex"),
+                            geminiRoot: folder.appendingPathComponent("gemini"),
                             cacheFile: folder.appendingPathComponent("cache/usage-cache.json"),
                             pricing: try Pricing(ratesFile: usageFixtures.appendingPathComponent("rates.json")), calendar: calendar)
     }
@@ -46,6 +47,38 @@ struct UsageScannerTests {
             let summary = try #require(scanner(folder).scan(now: now).first { $0.provider == .codex })
             #expect(summary.today == TokenCounts(input: 75, output: 22, cacheRead: 225, cacheWrite: 3))
             #expect(summary.todayUSD != nil)
+        }
+    }
+
+    @Test func geminiKeepsLastRecordAcrossScans() throws {
+        try withTemporaryDirectory { folder in
+            let chats = folder.appendingPathComponent("gemini/project/chats")
+            try FileManager.default.createDirectory(at: chats, withIntermediateDirectories: true)
+            let file = chats.appendingPathComponent("session-test.jsonl")
+            func record(_ input: Int) -> String {
+                #"{"type":"gemini","id":"reply","timestamp":"2026-11-24T09:00:00Z","model":"test","tokens":{"input":\#(input),"output":4,"cached":3,"thoughts":2,"tool":100,"total":130}}"#
+            }
+            let ignored = record(100).dropLast()
+            let lines = [record(10), record(20), ignored + #", "$set":{}}"#,
+                         ignored + #", "$rewindTo":"reply"}"#]
+            try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: file)
+            try setMtime(file, to: now)
+            let first = try scanner(folder)
+            let initial = try #require(first.scan(now: now).first { $0.provider == .geminiCLI })
+            #expect(first.linesParsed == 4)
+            #expect(initial.today == TokenCounts(input: 17, output: 6, cacheRead: 3, cacheWrite: 0))
+
+            let second = try scanner(folder)
+            #expect(try second.scan(now: now).first { $0.provider == .geminiCLI } == initial)
+            #expect(second.linesParsed == 0)
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data((record(30) + "\n").utf8))
+            try setMtime(file, to: now + 1)
+            let updated = try #require(second.scan(now: now + 1).first { $0.provider == .geminiCLI })
+            #expect(second.linesParsed == 1)
+            #expect(updated.today == TokenCounts(input: 27, output: 6, cacheRead: 3, cacheWrite: 0))
         }
     }
 

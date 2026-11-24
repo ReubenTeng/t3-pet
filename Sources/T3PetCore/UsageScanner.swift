@@ -1,6 +1,9 @@
 import Foundation
 
-public enum Provider: String, Codable, CaseIterable, Sendable { case claude, codex, antigravity }
+public enum Provider: String, Codable, CaseIterable, Sendable {
+    case claude, codex, antigravity
+    case geminiCLI = "gemini-cli"
+}
 
 public struct TokenCounts: Codable, Equatable, Sendable {
     public var input, output, cacheRead, cacheWrite: Int
@@ -51,6 +54,12 @@ public struct UsageSummary: Equatable, Sendable {
 }
 
 public final class UsageScanner {
+    private struct GeminiUsage: Codable {
+        let day: Date
+        let model: String
+        let counts: TokenCounts
+    }
+
     private struct FileUsage: Codable {
         let provider: Provider
         var tail: TailState
@@ -59,6 +68,7 @@ public final class UsageScanner {
         var lastCodexTotal: LogTokens?
         var days: [Date: [String: TokenCounts]] = [:]
         var seen: [String: Date] = [:]
+        var gemini: [String: GeminiUsage] = [:]
 
         mutating func add(day: Date, model: String, counts: TokenCounts) {
             days[day, default: [:]][model, default: .zero] += counts
@@ -84,20 +94,22 @@ public final class UsageScanner {
     }
 
     private let claudeRoot, codexRoot, cacheFile: URL
+    private let geminiRoot: URL?
     private let loadPricing: () -> Pricing
     private let calendar: Calendar
     private(set) var linesParsed = 0
 
-    public convenience init(claudeRoot: URL, codexRoot: URL, cacheFile: URL, pricing: Pricing,
+    public convenience init(claudeRoot: URL, codexRoot: URL, geminiRoot: URL? = nil, cacheFile: URL, pricing: Pricing,
                             calendar: Calendar = .autoupdatingCurrent) {
-        self.init(claudeRoot: claudeRoot, codexRoot: codexRoot, cacheFile: cacheFile, calendar: calendar, loadPricing: { pricing })
+        self.init(claudeRoot: claudeRoot, codexRoot: codexRoot, geminiRoot: geminiRoot, cacheFile: cacheFile,
+                  calendar: calendar, loadPricing: { pricing })
     }
 
-    public convenience init(claudeRoot: URL, codexRoot: URL, cacheFile: URL, ratesFile: URL,
+    public convenience init(claudeRoot: URL, codexRoot: URL, geminiRoot: URL? = nil, cacheFile: URL, ratesFile: URL,
                             calendar: Calendar = .autoupdatingCurrent) {
         var revision: RatesRevision?
         var pricing = Pricing()
-        self.init(claudeRoot: claudeRoot, codexRoot: codexRoot, cacheFile: cacheFile, calendar: calendar) {
+        self.init(claudeRoot: claudeRoot, codexRoot: codexRoot, geminiRoot: geminiRoot, cacheFile: cacheFile, calendar: calendar) {
             let current = RatesRevision(ratesFile)
             if current != revision {
                 pricing = (try? Pricing(ratesFile: ratesFile)) ?? Pricing()
@@ -107,9 +119,11 @@ public final class UsageScanner {
         }
     }
 
-    private init(claudeRoot: URL, codexRoot: URL, cacheFile: URL, calendar: Calendar, loadPricing: @escaping () -> Pricing) {
+    private init(claudeRoot: URL, codexRoot: URL, geminiRoot: URL?, cacheFile: URL,
+                 calendar: Calendar, loadPricing: @escaping () -> Pricing) {
         self.claudeRoot = claudeRoot
         self.codexRoot = codexRoot
+        self.geminiRoot = geminiRoot
         self.cacheFile = cacheFile
         self.loadPricing = loadPricing
         self.calendar = calendar
@@ -139,6 +153,10 @@ public final class UsageScanner {
         if let antigravity {
             summaries.append(summarize([antigravity], provider: .antigravity, today: today, weekStart: weekStart, pricing: pricing))
         }
+        let gemini = days(cache, provider: .geminiCLI)
+        if gemini.contains(where: { $0.keys.contains { $0 >= weekStart && $0 <= today } }) {
+            summaries.append(summarize(gemini, provider: .geminiCLI, today: today, weekStart: weekStart, pricing: pricing))
+        }
         return summaries
     }
 
@@ -146,20 +164,32 @@ public final class UsageScanner {
         let stamp = "\(calendar.identifier):\(calendar.timeZone.identifier)"
         let data = try? Data(contentsOf: cacheFile)
         let stored = data.flatMap { try? JSONDecoder().decode(Cache.self, from: $0) }
-        var cache = Cache(version: 3, calendar: stamp)
+        var cache = Cache(version: 4, calendar: stamp)
         let previous = stored?.version == cache.version && stored?.calendar == stamp ? stored?.files ?? [:] : [:]
-        for provider in [Provider.claude, .codex] {
-            let files = provider == .claude ? recentJSONLFiles(in: claudeRoot, now: now) : codexFiles
+        let logs: [(Provider, [LogFile])] = [(.claude, recentJSONLFiles(in: claudeRoot, now: now)),
+                                            (.codex, codexFiles), (.geminiCLI, geminiFiles(now: now))]
+        for (provider, files) in logs {
             for file in files {
                 let fileID = provider.rawValue + ":" + file.url.path
                 guard var stats = try? scanFile(file, provider: provider, previous: previous[fileID], keepFrom: keepFrom) else { continue }
                 stats.days = stats.days.filter { day, _ in keepFrom <= day }
                 stats.seen = stats.seen.filter { _, day in keepFrom <= day }
+                stats.gemini = stats.gemini.filter { _, record in keepFrom <= record.day }
                 cache.files[fileID] = stats
             }
         }
         try save(cache)
         return cache
+    }
+
+    private func geminiFiles(now: Date) -> [LogFile] {
+        guard let geminiRoot,
+              let projects = try? FileManager.default.contentsOfDirectory(at: geminiRoot, includingPropertiesForKeys: nil,
+                                                                         options: .skipsHiddenFiles) else { return [] }
+        return projects.flatMap { project in
+            recentJSONLFiles(in: project.appendingPathComponent("chats"), now: now, recursive: false)
+                .filter { $0.url.lastPathComponent.hasPrefix("session-") }
+        }
     }
 
     private func save(_ cache: Cache) throws {
@@ -208,8 +238,27 @@ public final class UsageScanner {
                     let day = calendar.startOfDay(for: timestamp)
                     if keepFrom <= day { stats.add(day: day, model: stats.model ?? "", counts: usage.codex) }
                 }
+            case .geminiCLI:
+                guard line.range(of: Self.geminiMarker) != nil,
+                      let record = try? decoder.decode(GeminiRecord.self, from: line), record.type == "gemini" else { continue }
+                stats.gemini[record.id] = nil
+                guard let timestamp = parseISO8601(record.timestamp), let tokens = record.tokens else { continue }
+                let day = calendar.startOfDay(for: timestamp)
+                if keepFrom <= day {
+                    let input = max(0, tokens.input ?? 0)
+                    let cached = min(input, max(0, tokens.cached ?? 0))
+                    let output = TokenCounts.add(max(0, tokens.output ?? 0), max(0, tokens.thoughts ?? 0))
+                    let counts = TokenCounts(input: input - cached, output: output, cacheRead: cached, cacheWrite: 0)
+                    stats.gemini[record.id] = GeminiUsage(day: day, model: record.model ?? "", counts: counts)
+                }
             case .antigravity:
                 continue
+            }
+        }
+        if provider == .geminiCLI && !lines.isEmpty {
+            stats.days.removeAll(keepingCapacity: true)
+            for entry in stats.gemini.values where keepFrom <= entry.day {
+                stats.add(day: entry.day, model: entry.model, counts: entry.counts)
             }
         }
         return stats
@@ -218,6 +267,7 @@ public final class UsageScanner {
     private static let assistantMarker = Data(#""assistant""#.utf8)
     private static let contextMarker = Data(#""turn_context""#.utf8)
     private static let countMarker = Data(#""token_count""#.utf8)
+    private static let geminiMarker = Data(#""gemini""#.utf8)
 
     private func days(_ cache: Cache, provider: Provider) -> [[Date: [String: TokenCounts]]] {
         cache.files.values.filter { $0.provider == provider }.map(\.days)
@@ -279,6 +329,31 @@ private struct CodexRecord: Decodable {
     let type: String
     let timestamp: String?
     let payload: Payload
+}
+
+private struct GeminiRecord: Decodable {
+    struct Tokens: Decodable { let input, output, cached, thoughts: Int? }
+
+    let type, id: String
+    let timestamp, model: String?
+    let tokens: Tokens?
+
+    enum CodingKeys: String, CodingKey {
+        case type, id, timestamp, model, tokens
+        case set = "$set", rewindTo = "$rewindTo"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        guard !fields.contains(.set), !fields.contains(.rewindTo) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a message"))
+        }
+        type = try fields.decode(String.self, forKey: .type)
+        id = try fields.decode(String.self, forKey: .id)
+        timestamp = try fields.decodeIfPresent(String.self, forKey: .timestamp)
+        model = try fields.decodeIfPresent(String.self, forKey: .model)
+        tokens = try fields.decodeIfPresent(Tokens.self, forKey: .tokens)
+    }
 }
 
 private struct LogTokens: Codable, Equatable {

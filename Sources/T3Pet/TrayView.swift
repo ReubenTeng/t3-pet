@@ -39,7 +39,9 @@ struct TrayView: View {
             }
             Divider()
             sectionLabel("Usage")
-            ForEach(Provider.allCases.filter { $0 != .antigravity || usage.contains { $0.provider == .antigravity } },
+            ForEach(Provider.allCases.filter { provider in
+                provider == .claude || provider == .codex || usage.contains { $0.provider == provider && $0.week.total > 0 }
+            },
                     id: \.self) { provider in
                 providerUsage(provider)
             }
@@ -59,7 +61,7 @@ struct TrayView: View {
     private func providerUsage(_ provider: Provider) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(provider.displayName).font(.callout.weight(.semibold))
-            if provider == .antigravity {
+            if provider == .antigravity || provider == .geminiCLI {
                 Text("No plan limit data on this Mac").font(.caption).foregroundStyle(.secondary)
             } else {
             switch limits[provider] {
@@ -185,6 +187,7 @@ private extension Provider {
         case .claude: "Claude"
         case .codex: "Codex"
         case .antigravity: "Antigravity"
+        case .geminiCLI: "Gemini CLI"
         }
     }
 }

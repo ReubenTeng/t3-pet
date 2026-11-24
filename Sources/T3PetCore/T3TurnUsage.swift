@@ -18,7 +18,7 @@ public enum T3TurnUsage {
             FROM orchestration_v2_projection_provider_turns t
             JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id = t.provider_thread_id
             LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = p.provider_session_id
-            WHERE COALESCE(p.driver, p.provider) = ?
+            WHERE ? IN (p.driver, p.provider)
               AND COALESCE(t.completed_at, t.started_at) >= ?
               AND json_extract(t.payload_json, '$.turnTokenUsage') IS NOT NULL
             """

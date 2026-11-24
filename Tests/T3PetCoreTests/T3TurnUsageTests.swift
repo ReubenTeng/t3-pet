@@ -20,7 +20,8 @@ struct T3TurnUsageTests {
           ('s-cx', 't', 'codex', 'ready', 'gpt-5.5', '', '{}', 'codex', 'codex');
         INSERT INTO orchestration_v2_projection_provider_threads VALUES
           ('p-ag', 't', NULL, 'antigravity', 's-ag', 'idle', 1, 1, '', '{}', 'antigravity', 'antigravity'),
-          ('p-cx', 't', NULL, 'codex', 's-cx', 'idle', 1, 1, '', '{}', 'codex', 'codex');
+          ('p-cx', 't', NULL, 'codex', 's-cx', 'idle', 1, 1, '', '{}', 'codex', 'codex'),
+          ('p-gm', 't', NULL, 'acpRegistry_gemini_cli', NULL, 'idle', 1, 1, '', '{}', 'acpRegistry', 'acpRegistry_gemini_cli');
         INSERT INTO orchestration_v2_projection_provider_turns VALUES
           ('today', 't', 'p-ag', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00.000Z',
            '{"turnTokenUsage":{"inputTokens":1000,"cachedInputTokens":600,"cacheCreationTokens":0,"outputTokens":50,"reasoningTokens":20}}'),
@@ -30,7 +31,9 @@ struct T3TurnUsageTests {
            '{"turnTokenUsage":{"inputTokens":99999,"outputTokens":1}}'),
           ('no-usage', 't', 'p-ag', 'n', NULL, 4, 'running', '2026-11-24T09:30:00.000Z', NULL, '{}'),
           ('codex', 't', 'p-cx', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00.000Z',
-           '{"turnTokenUsage":{"inputTokens":7,"outputTokens":7}}');
+           '{"turnTokenUsage":{"inputTokens":7,"outputTokens":7}}'),
+          ('gemini', 't', 'p-gm', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00Z',
+           '{"turnTokenUsage":{"inputTokens":5}}');
         """
 
     private func withDatabase(_ test: (URL) throws -> Void) throws {
@@ -56,6 +59,16 @@ struct T3TurnUsageTests {
             #expect(days.count == 2)
             #expect(days[today]?["gemini-4-neon"] == TokenCounts(input: 400, output: 50, cacheRead: 600, cacheWrite: 0))
             #expect(days[today - 86_400]?["gemini-4-neon"] == TokenCounts(input: 10, output: 1, cacheRead: 0, cacheWrite: 0))
+        }
+    }
+
+    @Test func matchesDriverOrProviderInstance() throws {
+        try withDatabase { file in
+            let since = Date(timeIntervalSince1970: 1_795_046_400)
+            let driver = try T3TurnUsage.read(database: file, driver: "acpRegistry", since: since)
+            let instance = try T3TurnUsage.read(database: file, driver: "acpRegistry_gemini_cli", since: since)
+            #expect(driver.values.first?[""]?.input == 5)
+            #expect(instance == driver)
         }
     }
 

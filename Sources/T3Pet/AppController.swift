@@ -11,6 +11,7 @@ struct AppPaths {
     var support: URL { home.appendingPathComponent("Library/Application Support/T3Pet") }
     var userPets: URL { support.appendingPathComponent("pets") }
     var sessions: URL { home.appendingPathComponent(".codex/sessions") }
+    var geminiLogs: URL { home.appendingPathComponent(".gemini/tmp") }
     var database: URL { fixture ?? data.appendingPathComponent("statev2.sqlite") }
 
     func stateSource() -> T3StateSource {
@@ -38,7 +39,8 @@ private actor PollWorker {
 private actor UsageWorker {
     let paths: AppPaths
     private lazy var scanner = UsageScanner(claudeRoot: paths.home.appendingPathComponent(".claude/projects"),
-                                            codexRoot: paths.sessions, cacheFile: paths.support.appendingPathComponent("usage-cache.json"),
+                                            codexRoot: paths.sessions, geminiRoot: paths.geminiLogs,
+                                            cacheFile: paths.support.appendingPathComponent("usage-cache.json"),
                                             ratesFile: paths.data.appendingPathComponent("usage-model-rates.json"))
 
     init(paths: AppPaths) { self.paths = paths }

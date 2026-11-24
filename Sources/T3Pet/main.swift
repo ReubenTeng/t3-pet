@@ -46,7 +46,7 @@ if args.contains("--dump-state") {
         let rates = home.appendingPathComponent(".t3/userdata/usage-model-rates.json")
         let cache = home.appendingPathComponent("Library/Application Support/T3Pet/usage-cache.json")
         let scanner = UsageScanner(claudeRoot: home.appendingPathComponent(".claude/projects"),
-                                   codexRoot: home.appendingPathComponent(".codex/sessions"),
+                                   codexRoot: paths.sessions, geminiRoot: paths.geminiLogs,
                                    cacheFile: cache, ratesFile: rates)
         let antigravity = try? T3TurnUsage.read(database: paths.database, driver: "antigravity",
                                                 since: scanner.weekStart(now: start))
