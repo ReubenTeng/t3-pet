@@ -1,0 +1,49 @@
+import Foundation
+
+public enum StateRules {
+    public static let staleInterval: TimeInterval = 2 * 3600
+
+    public static func state(of row: ThreadRow, now: Date, t3Running: Bool) -> (ThreadState, stale: Bool) {
+        if row.hasPendingRequest || row.latestRunStatus == .waiting { return (.needsInput, false) }
+        let visitedAt = row.lastVisitedAt ?? .distantPast
+        switch row.latestRunStatus {
+        case .failed where visitedAt <= (row.latestRunCompletedAt ?? .distantFuture):
+            return (.blocked, false)
+        case .completed where visitedAt < (row.latestRunCompletedAt ?? .distantPast):
+            return (.ready, false)
+        case let status? where status.isActive && t3Running:
+            return now.timeIntervalSince(row.updatedAt) > staleInterval ? (.idle, true) : (.running, false)
+        default:
+            return (.idle, false)
+        }
+    }
+
+    public static func summarize(_ rows: [ThreadRow], now: Date, t3Running: Bool) -> [ThreadSummary] {
+        let visible = rows.filter { ($0.snoozedUntil ?? .distantPast) <= now }
+        var childStates: [String: ThreadState] = [:]
+        for row in visible where row.isSubagent {
+            guard let root = row.rootThreadId else { continue }
+            childStates[root] = max(childStates[root] ?? .idle, state(of: row, now: now, t3Running: t3Running).0)
+        }
+        return visible.filter { !$0.isSubagent }.map { row in
+            let (ownState, stale) = state(of: row, now: now, t3Running: t3Running)
+            let rolledUp = max(ownState, childStates[row.id] ?? .idle)
+            return ThreadSummary(id: row.id, title: row.title, projectName: row.projectName,
+                                 state: rolledUp, fromSubagent: rolledUp > ownState,
+                                 isStale: stale, updatedAt: row.updatedAt)
+        }.sorted {
+            $0.state == $1.state ? $0.updatedAt > $1.updatedAt : $0.state > $1.state
+        }
+    }
+
+    public static func snapshot(rows: [ThreadRow], now: Date, source: SourceStatus) -> PetSnapshot {
+        let threads = summarize(rows, now: now, t3Running: source == .ok)
+        let petState: ThreadState = switch source {
+        case .ok: threads.first?.state ?? .idle
+        case .t3NotRunning: .sleeping
+        case .error: .blocked
+        }
+        return PetSnapshot(threads: threads, petState: petState,
+                           needsInputCount: threads.filter { $0.state == .needsInput }.count, source: source)
+    }
+}
