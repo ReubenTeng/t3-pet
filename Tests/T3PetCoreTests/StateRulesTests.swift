@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import T3Pet
 @testable import T3PetCore
 
 struct StateRulesTests {
@@ -58,6 +59,28 @@ struct StateRulesTests {
         #expect(StateRules.finishedThreads(previous: current, current: current).isEmpty)
         let stopped = StateRules.snapshot(rows: rows, now: now, source: .t3NotRunning)
         #expect(StateRules.finishedThreads(previous: previous, current: stopped).isEmpty)
+    }
+
+    @Test func firstPollAfterResetDoesNotNotifyAboutHiddenChanges() {
+        var history = PollNotificationHistory()
+        let beforeHide = StateRules.snapshot(rows: [row("old-run", status: .running)], now: now, source: .ok)
+        let initial = history.record(beforeHide, notifyNeedsInput: true, notifyRunsFinish: true)
+        #expect(initial.needsInput.isEmpty)
+        #expect(initial.finished.isEmpty)
+
+        history.reset()
+        let waiting = row("hidden-input", status: .waiting)
+        let afterShow = StateRules.snapshot(rows: [row("old-run", status: .failed, completedAt: now),
+                                                  row("new-run", status: .running), waiting], now: now, source: .ok)
+        let resumed = history.record(afterShow, notifyNeedsInput: true, notifyRunsFinish: true)
+        #expect(resumed.needsInput.isEmpty)
+        #expect(resumed.finished.isEmpty)
+
+        let updated = StateRules.snapshot(rows: [row("new-run", status: .completed, completedAt: now),
+                                                row("visible-input", status: .waiting), waiting], now: now, source: .ok)
+        let observed = history.record(updated, notifyNeedsInput: true, notifyRunsFinish: true)
+        #expect(observed.needsInput.map(\.id) == ["visible-input"])
+        #expect(observed.finished.map(\.id) == ["new-run"])
     }
 
     @Test func failedUnvisitedIsBlocked() {

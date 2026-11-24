@@ -128,7 +128,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     private let panel = PetPanel()
     private lazy var tray = TrayPanel()
     private lazy var notifications: UNUserNotificationCenter? = canNotify ? .current() : nil
-    private var previousNeedsInput: Set<String>?
+    private var pollNotifications = PollNotificationHistory()
     private var limitWarnings: [Provider: [String: LimitWarningPeriod]] = [:]
     private var hoverTimer: Timer?
     private var menu: MenuBarController?
@@ -139,7 +139,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     private var walDebounce: DispatchWorkItem?
     private var petWatches: [DispatchSourceFileSystemObject] = []
     private var petsDebounce: DispatchWorkItem?
-    private var stateInFlight = false
+    private var statePoll: Task<Void, Never>?
     private var usageInFlight = false
     private var claudeInFlight = false
 
@@ -276,17 +276,6 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions { [.banner, .sound] }
-
-    private func notifyNewRequests(in next: PetSnapshot) {
-        guard next.source == .ok else { return }
-        let requests = next.threads.filter { $0.state == .needsInput }
-        let previous = previousNeedsInput
-        previousNeedsInput = Set(requests.map(\.id))
-        guard let previous, Settings.notifyNeedsInput else { return }
-        for thread in requests where !previous.contains(thread.id) {
-            postNotification(title: "\(thread.title) needs your input", threadID: thread.id)
-        }
-    }
 
     private func postNotification(title: String, threadID: String? = nil, requestAuthorization: Bool = false) {
         guard let notifications else { return }
@@ -432,6 +421,9 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     }
 
     private func stopPolling() {
+        statePoll?.cancel()
+        statePoll = nil
+        pollNotifications.reset()
         timers.forEach { $0.invalidate() }
         timers.removeAll()
         walDebounce?.cancel()
@@ -468,22 +460,22 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     }
 
     private func pollState() {
-        guard !Settings.hidden, !stateInFlight else { return }
-        stateInFlight = true
-        Task {
+        guard !Settings.hidden, statePoll == nil else { return }
+        statePoll = Task {
             let next = await worker.readState()
-            stateInFlight = false
+            guard !Task.isCancelled else { return }
+            statePoll = nil
             guard !Settings.hidden else { return }
-            if next != snapshot || previousNeedsInput == nil {
-                notifyNewRequests(in: next)
-                if Settings.notifyRunsFinish {
-                    for thread in StateRules.finishedThreads(previous: snapshot, current: next) {
-                        let outcome = thread.state == .ready ? "Finished" : "Failed"
-                        postNotification(title: "\(outcome): \(thread.title)", threadID: thread.id)
-                    }
-                }
-                if next != snapshot { snapshot = next }
+            let events = pollNotifications.record(next, notifyNeedsInput: Settings.notifyNeedsInput,
+                                                   notifyRunsFinish: Settings.notifyRunsFinish)
+            for thread in events.needsInput {
+                postNotification(title: "\(thread.title) needs your input", threadID: thread.id)
             }
+            for thread in events.finished {
+                let outcome = thread.state == .ready ? "Finished" : "Failed"
+                postNotification(title: "\(outcome): \(thread.title)", threadID: thread.id)
+            }
+            if next != snapshot { snapshot = next }
             updatePetState()
         }
     }
