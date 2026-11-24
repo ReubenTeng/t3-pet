@@ -1,0 +1,9 @@
+{
+  "id": "ascii",
+  "name": "ASCII Pet",
+  "kind": "ascii",
+  "states": {
+    "idle": { "frames": "idle.txt", "count": 2, "fps": 4, "loop": true },
+    "running": { "frames": ["run", "run!"], "fps": 8, "loop": true }
+  }
+}
