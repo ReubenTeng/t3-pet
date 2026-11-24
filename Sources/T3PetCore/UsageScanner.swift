@@ -1,0 +1,219 @@
+import Foundation
+
+public enum Provider: String, Codable, CaseIterable, Sendable { case claude, codex }
+
+public struct TokenCounts: Codable, Equatable, Sendable {
+    public var input, output, cacheRead, cacheWrite: Int
+
+    public init(input: Int, output: Int, cacheRead: Int, cacheWrite: Int) {
+        self.input = input
+        self.output = output
+        self.cacheRead = cacheRead
+        self.cacheWrite = cacheWrite
+    }
+
+    static let zero = TokenCounts(input: 0, output: 0, cacheRead: 0, cacheWrite: 0)
+
+    static func += (lhs: inout TokenCounts, rhs: TokenCounts) {
+        lhs.input = add(lhs.input, rhs.input)
+        lhs.output = add(lhs.output, rhs.output)
+        lhs.cacheRead = add(lhs.cacheRead, rhs.cacheRead)
+        lhs.cacheWrite = add(lhs.cacheWrite, rhs.cacheWrite)
+    }
+
+    private static func add(_ lhs: Int, _ rhs: Int) -> Int {
+        let (sum, overflow) = lhs.addingReportingOverflow(rhs)
+        return overflow ? Int.max : sum
+    }
+}
+
+public struct UsageSummary: Equatable, Sendable {
+    public let provider: Provider
+    public let today: TokenCounts
+    public let todayUSD: Double?
+    public let week: TokenCounts
+    public let weekUSD: Double?
+}
+
+public final class UsageScanner {
+    private struct FileUsage: Codable {
+        let provider: Provider
+        var tail: TailState
+        var modifiedAt: Date
+        var model: String?
+        var days: [Date: [String: TokenCounts]] = [:]
+        var seen: [String: Date] = [:]
+
+        mutating func add(day: Date, model: String, counts: TokenCounts) {
+            days[day, default: [:]][model, default: .zero] += counts
+        }
+    }
+
+    private struct Cache: Codable {
+        let calendar: String
+        var files: [String: FileUsage] = [:]
+    }
+
+    private let claudeRoot, codexRoot, cacheFile: URL
+    private let pricing: Pricing
+    private let calendar: Calendar
+    private(set) var linesParsed = 0
+
+    public init(claudeRoot: URL, codexRoot: URL, cacheFile: URL, pricing: Pricing, calendar: Calendar = .current) {
+        self.claudeRoot = claudeRoot
+        self.codexRoot = codexRoot
+        self.cacheFile = cacheFile
+        self.pricing = pricing
+        self.calendar = calendar
+    }
+
+    public func scan(now: Date) throws -> [UsageSummary] {
+        let today = calendar.startOfDay(for: now)
+        let weekStart = calendar.date(byAdding: .day, value: -6, to: today) ?? today
+        let keepFrom = calendar.date(byAdding: .day, value: -7, to: today) ?? today
+        let cache = try scanFiles(now: now, keepFrom: keepFrom)
+        return Provider.allCases.map { provider in
+            summarize(cache, provider: provider, today: today, weekStart: weekStart)
+        }
+    }
+
+    private func scanFiles(now: Date, keepFrom: Date) throws -> Cache {
+        let stamp = "\(calendar.identifier):\(calendar.timeZone.identifier)"
+        let data = try? Data(contentsOf: cacheFile)
+        let stored = data.flatMap { try? JSONDecoder().decode(Cache.self, from: $0) }
+        let previous = stored?.calendar == stamp ? stored?.files ?? [:] : [:]
+        var cache = Cache(calendar: stamp)
+        for provider in Provider.allCases {
+            let root = provider == .claude ? claudeRoot : codexRoot
+            for file in recentJSONLFiles(in: root, now: now) {
+                let fileID = provider.rawValue + ":" + file.url.path
+                var stats = try scanFile(file, provider: provider, previous: previous[fileID], keepFrom: keepFrom)
+                stats.days = stats.days.filter { day, _ in keepFrom <= day }
+                stats.seen = stats.seen.filter { _, day in keepFrom <= day }
+                cache.files[fileID] = stats
+            }
+        }
+        try save(cache)
+        return cache
+    }
+
+    private func save(_ cache: Cache) throws {
+        let folder = cacheFile.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(cache)
+        try data.write(to: cacheFile, options: .atomic)
+    }
+
+    private func scanFile(_ file: LogFile, provider: Provider, previous: FileUsage?, keepFrom: Date) throws -> FileUsage {
+        if let previous, previous.modifiedAt == file.modifiedAt,
+           previous.tail.inode == file.inode, previous.tail.size == file.size { return previous }
+        let (lines, tail) = try JSONLTail.readNewLines(url: file.url, state: previous?.tail)
+        var stats = previous.flatMap { tail.follows($0.tail) ? $0 : nil }
+            ?? FileUsage(provider: provider, tail: tail, modifiedAt: file.modifiedAt)
+        stats.tail = tail
+        stats.modifiedAt = file.modifiedAt
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        linesParsed += lines.count
+        for line in lines {
+            switch provider {
+            case .claude:
+                guard line.range(of: Self.assistantMarker) != nil,
+                      let record = try? decoder.decode(ClaudeRecord.self, from: line), record.type == "assistant",
+                      let timestamp = parseISO8601(record.timestamp), let usage = record.message.usage else { continue }
+                let day = calendar.startOfDay(for: timestamp)
+                guard keepFrom <= day else { continue }
+                let messageID = record.message.id + ":" + (record.requestId ?? "")
+                if stats.seen[messageID] != nil { continue }
+                stats.seen[messageID] = day
+                stats.add(day: day, model: record.message.model, counts: usage.claude)
+            case .codex:
+                guard (line.range(of: Self.contextMarker) != nil || line.range(of: Self.countMarker) != nil),
+                      let record = try? decoder.decode(CodexRecord.self, from: line) else { continue }
+                if record.type == "turn_context" {
+                    stats.model = record.payload.model
+                } else if record.type == "event_msg", record.payload.type == "token_count",
+                          let usage = record.payload.info?.lastTokenUsage, let timestamp = parseISO8601(record.timestamp) {
+                    let day = calendar.startOfDay(for: timestamp)
+                    if keepFrom <= day { stats.add(day: day, model: stats.model ?? "", counts: usage.codex) }
+                }
+            }
+        }
+        return stats
+    }
+
+    private static let assistantMarker = Data(#""assistant""#.utf8)
+    private static let contextMarker = Data(#""turn_context""#.utf8)
+    private static let countMarker = Data(#""token_count""#.utf8)
+
+    private func summarize(_ cache: Cache, provider: Provider, today: Date, weekStart: Date) -> UsageSummary {
+        var todayByModel: [String: TokenCounts] = [:]
+        var weekByModel: [String: TokenCounts] = [:]
+        for file in cache.files.values where file.provider == provider {
+            for (day, models) in file.days where day >= weekStart && day <= today {
+                for (model, counts) in models {
+                    weekByModel[model, default: .zero] += counts
+                    if day == today { todayByModel[model, default: .zero] += counts }
+                }
+            }
+        }
+        let (todayCounts, todayUSD) = totals(todayByModel)
+        let (weekCounts, weekUSD) = totals(weekByModel)
+        return UsageSummary(provider: provider, today: todayCounts, todayUSD: todayUSD, week: weekCounts, weekUSD: weekUSD)
+    }
+
+    private func totals(_ models: [String: TokenCounts]) -> (TokenCounts, Double?) {
+        var counts = TokenCounts.zero
+        var cost: Double? = 0
+        for model in models.keys.sorted() {
+            guard let modelCounts = models[model] else { continue }
+            counts += modelCounts
+            if let sum = cost, let price = pricing.cost(model: model, tokens: modelCounts) {
+                cost = sum + price
+            } else {
+                cost = nil
+            }
+        }
+        return (counts, cost)
+    }
+}
+
+private struct ClaudeRecord: Decodable {
+    struct Message: Decodable {
+        let id, model: String
+        let usage: LogTokens?
+    }
+
+    let type, timestamp: String
+    let requestId: String?
+    let message: Message
+}
+
+private struct CodexRecord: Decodable {
+    struct Payload: Decodable {
+        struct Info: Decodable { let lastTokenUsage: LogTokens? }
+        let type, model: String?
+        let info: Info?
+    }
+
+    let type: String
+    let timestamp: String?
+    let payload: Payload
+}
+
+private struct LogTokens: Decodable {
+    let inputTokens, outputTokens: Int?
+    let cacheReadInputTokens, cacheCreationInputTokens, cachedInputTokens, cacheWriteInputTokens: Int?
+
+    var claude: TokenCounts {
+        TokenCounts(input: max(0, inputTokens ?? 0), output: max(0, outputTokens ?? 0),
+                    cacheRead: max(0, cacheReadInputTokens ?? 0), cacheWrite: max(0, cacheCreationInputTokens ?? 0))
+    }
+
+    var codex: TokenCounts {
+        let input = max(0, inputTokens ?? 0)
+        let cached = max(0, cachedInputTokens ?? 0)
+        return TokenCounts(input: max(0, input - cached), output: max(0, outputTokens ?? 0),
+                           cacheRead: cached, cacheWrite: max(0, cacheWriteInputTokens ?? 0))
+    }
+}

@@ -1,0 +1,4 @@
+{"type":"assistant","timestamp":"2026-11-24T06:00:00Z","requestId":"req-a","message":{"id":"msg-a","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":20,"cache_creation_input_tokens":30}}}
+{"type":"assistant","timestamp":"2026-11-24T06:00:00Z","requestId":"req-a","message":{"id":"msg-a","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":20,"cache_creation_input_tokens":30}}}
+{"type":"assistant","timestamp":"2026-11-24T06:01:00Z","requestId":"req-b","message":{"id":"msg-b","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":2}}}
+{"type":"user","timestamp":"2026-11-24T06:02:00Z","message":{"usage":{"input_tokens":999}}}
