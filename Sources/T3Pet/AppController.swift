@@ -520,6 +520,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     private func setLimits(_ status: LimitStatus, for provider: Provider) {
         if case .ok(let windows, _) = status {
             let now = Date.now
+            limitWarnings[provider] = LimitWarningPeriod.retaining(limitWarnings[provider] ?? [:], windows: windows, now: now)
             for window in windows where window.isActive(at: now) {
                 let result = LimitWarningPeriod.evaluate(window, previous: limitWarnings[provider]?[window.name],
                                                          enabled: Settings.notifyHighLimits && canNotify)
