@@ -236,7 +236,7 @@ struct T3TurnUsageTests {
                                        calendar: calendar)
             #expect(try scanner.scan(now: now).map(\.provider) == [.claude, .codex])
             let counts = TokenCounts(input: 400, output: 50, cacheRead: 600, cacheWrite: 0)
-            let summaries = try scanner.scan(now: now, antigravity: [calendar.startOfDay(for: now): ["gemini-4-neon": counts]])
+            let summaries = try scanner.scan(now: now, t3Usage: [.antigravity: [calendar.startOfDay(for: now): ["gemini-4-neon": counts]]])
             let antigravity = try #require(summaries.first { $0.provider == .antigravity })
             #expect(antigravity.today == counts)
             #expect(antigravity.week == counts)

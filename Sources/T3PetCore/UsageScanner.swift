@@ -1,8 +1,15 @@
 import Foundation
 
-public enum Provider: String, Codable, CaseIterable, Sendable {
-    case claude, codex, antigravity
-    case geminiCLI = "gemini-cli"
+/// A usage source. The fixed values have local logs or a known T3 instance; other values hold a T3
+/// provider instance id, for example `cursor`.
+public struct Provider: RawRepresentable, Hashable, Codable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public static let claude = Provider(rawValue: "claude")
+    public static let codex = Provider(rawValue: "codex")
+    public static let antigravity = Provider(rawValue: "antigravity")
+    public static let geminiCLI = Provider(rawValue: "gemini-cli")
 }
 
 public struct TokenCounts: Codable, Equatable, Sendable {
@@ -160,13 +167,14 @@ public final class UsageScanner {
         return calendar.date(byAdding: .day, value: -6, to: today) ?? today
     }
 
-    public func scan(now: Date, antigravity: [Date: [String: TokenCounts]]? = nil) throws -> [UsageSummary] {
-        try scan(now: now, codexFiles: recentJSONLFiles(in: codexRoot, now: now), antigravity: antigravity)
+    public func scan(now: Date, t3Usage: [Provider: [Date: [String: TokenCounts]]] = [:]) throws -> [UsageSummary] {
+        try scan(now: now, codexFiles: recentJSONLFiles(in: codexRoot, now: now), t3Usage: t3Usage)
     }
 
-    /// `antigravity` holds the counts from `T3TurnUsage`. When it is nil, the result has no Antigravity summary.
+    /// `t3Usage` holds the counts from `T3TurnUsage` for providers without a local usage log.
+    /// The result has one summary for each of its keys, after the log-based summaries.
     package func scan(now: Date, codexFiles: [LogFile],
-                      antigravity: [Date: [String: TokenCounts]]? = nil) throws -> [UsageSummary] {
+                      t3Usage: [Provider: [Date: [String: TokenCounts]]] = [:]) throws -> [UsageSummary] {
         let today = calendar.startOfDay(for: now)
         let weekStart = calendar.date(byAdding: .day, value: -6, to: today) ?? today
         let keepFrom = calendar.date(byAdding: .day, value: -7, to: today) ?? today
@@ -175,8 +183,8 @@ public final class UsageScanner {
         var summaries = [Provider.claude, .codex].map { provider in
             summarize(days(cache, provider: provider), provider: provider, today: today, weekStart: weekStart, pricing: pricing)
         }
-        if let antigravity {
-            summaries.append(summarize([antigravity], provider: .antigravity, today: today, weekStart: weekStart, pricing: pricing))
+        for (provider, days) in t3Usage.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            summaries.append(summarize([days], provider: provider, today: today, weekStart: weekStart, pricing: pricing))
         }
         let gemini = days(cache, provider: .geminiCLI)
         if gemini.contains(where: { $0.keys.contains { $0 >= weekStart && $0 <= today } }) {
@@ -276,7 +284,7 @@ public final class UsageScanner {
                     let counts = TokenCounts(input: input - cached, output: output, cacheRead: cached, cacheWrite: 0)
                     stats.gemini[record.id] = GeminiUsage(day: day, model: record.model ?? "", counts: counts)
                 }
-            case .antigravity:
+            default:
                 continue
             }
         }

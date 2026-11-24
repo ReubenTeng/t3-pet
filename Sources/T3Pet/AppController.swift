@@ -48,14 +48,17 @@ actor UsageWorker {
 
     init(paths: AppPaths) { self.paths = paths }
 
-    func read() -> (usage: Result<[UsageSummary], Error>, limits: LimitStatus, threads: TrayThreadUsage) {
+    func read() -> (usage: Result<[UsageSummary], Error>, providers: [ProviderRow], limits: LimitStatus,
+                    threads: TrayThreadUsage) {
         let now = Date.now
         let threads = readThreads(now: now)
         let files = recentJSONLFiles(in: paths.sessions, now: now)
+        let providers = ActiveProviders.read(settingsFile: paths.data.appendingPathComponent("settings.json"))
+            ?? ActiveProviders.fallback
         let usage = Result {
-            try scanner.scan(now: now, codexFiles: files, antigravity: antigravityUsage(now: now))
+            try scanner.scan(now: now, codexFiles: files, t3Usage: t3Usage(providers, now: now))
         }
-        return (usage, CodexLimits.latest(files: files, now: now), threads)
+        return (usage, providers, CodexLimits.latest(files: files, now: now), threads)
     }
 
     private func readThreads(now: Date) -> TrayThreadUsage {
@@ -87,14 +90,11 @@ actor UsageWorker {
         }
     }
 
-    /// Antigravity keeps no local usage log. T3 Code records its token counts for each turn.
-    private func antigravityUsage(now: Date) -> [Date: [String: TokenCounts]]? {
-        do {
-            return try T3TurnUsage.read(database: paths.database, driver: "antigravity", since: scanner.weekStart(now: now))
-        } catch {
+    /// Providers such as Antigravity keep no local usage log. T3 Code records their token counts for each turn.
+    private func t3Usage(_ providers: [ProviderRow], now: Date) -> [Provider: [Date: [String: TokenCounts]]] {
+        ActiveProviders.t3Usage(for: providers, database: paths.database, since: scanner.weekStart(now: now)) { row, error in
             Logger(subsystem: "dev.t3pet.T3Pet", category: "usage")
-                .error("Antigravity usage read failed: \(String(describing: error), privacy: .public)")
-            return nil
+                .error("Usage read failed for \(row.instanceId, privacy: .public): \(String(describing: error), privacy: .public)")
         }
     }
 }
@@ -103,6 +103,7 @@ actor UsageWorker {
 final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UNUserNotificationCenterDelegate {
     @Published private(set) var snapshot = StateRules.snapshot(rows: [], now: .now, source: .ok)
     @Published private(set) var usage: [UsageSummary] = []
+    @Published private(set) var providers: [ProviderRow] = ActiveProviders.fallback
     @Published private(set) var threadUsage = TrayThreadUsage()
     @Published private(set) var usageUnavailable = false
     @Published private(set) var limits: [Provider: LimitStatus] = [:]
@@ -487,6 +488,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
             defer { usageInFlight = false }
             let result = await usageWorker.read()
             if result.threads != threadUsage { threadUsage = result.threads }
+            if result.providers != providers { providers = result.providers }
             do {
                 let summaries = try result.usage.get()
                 if summaries != usage { usage = summaries }
@@ -525,7 +527,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
                     formatter.dateFormat = "MMM d, HH:mm"
                     return " Resets \(formatter.string(from: date))."
                 } ?? ""
-                postNotification(title: "\(provider.displayName) \(window.name.lowercased()) limit at \(percent)%.\(reset)",
+                postNotification(title: "\(provider == .claude ? "Claude" : "Codex") \(window.name.lowercased()) limit at \(percent)%.\(reset)",
                                  requestAuthorization: true)
             }
         }
@@ -544,7 +546,8 @@ private struct LiveTrayContent: View {
     let openThread: (String) -> Void
 
     var body: some View {
-        TrayView(snapshot: controller.snapshot, usage: controller.usage, limits: controller.limits,
+        TrayView(snapshot: controller.snapshot, usage: controller.usage, providers: controller.providers,
+                 limits: controller.limits,
                  usageUnavailable: controller.usageUnavailable, threadUsage: controller.threadUsage, openThread: openThread)
     }
 }

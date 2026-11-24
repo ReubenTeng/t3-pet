@@ -10,6 +10,8 @@ struct TrayThreadUsage: Equatable, Sendable {
 struct TrayView: View {
     let snapshot: PetSnapshot
     let usage: [UsageSummary]
+    /// The enabled T3 providers, in tray order.
+    let providers: [ProviderRow]
     let limits: [Provider: LimitStatus]
     let usageUnavailable: Bool
     let threadUsage: TrayThreadUsage
@@ -53,11 +55,8 @@ struct TrayView: View {
             }
             Divider()
             sectionLabel("Usage")
-            ForEach(Provider.allCases.filter { provider in
-                provider == .claude || provider == .codex || usage.contains { $0.provider == provider && $0.week.total > 0 }
-            },
-                    id: \.self) { provider in
-                providerUsage(provider)
+            ForEach(providers, id: \.self) { row in
+                providerUsage(row)
             }
         }
         .padding(14)
@@ -91,10 +90,11 @@ struct TrayView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func providerUsage(_ provider: Provider) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(provider.displayName).font(.callout.weight(.semibold))
-            if provider == .antigravity || provider == .geminiCLI {
+    private func providerUsage(_ row: ProviderRow) -> some View {
+        let provider = row.provider
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(row.name).font(.callout.weight(.semibold))
+            if !row.hasLimits {
                 Text("No plan limit data on this Mac").font(.caption).foregroundStyle(.secondary)
             } else {
             switch limits[provider] {
@@ -113,7 +113,7 @@ struct TrayView: View {
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 spendBars(spend.daily)
             } else {
-                Text(usageUnavailable ? "Spend unavailable" : "Scanning…")
+                Text(usageUnavailable ? "Spend unavailable" : usage.isEmpty ? "Scanning…" : "No spend in the last 7 days")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -254,13 +254,3 @@ private extension ThreadState {
     }
 }
 
-extension Provider {
-    var displayName: String {
-        switch self {
-        case .claude: "Claude"
-        case .codex: "Codex"
-        case .antigravity: "Antigravity"
-        case .geminiCLI: "Gemini CLI"
-        }
-    }
-}

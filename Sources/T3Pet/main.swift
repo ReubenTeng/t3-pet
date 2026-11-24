@@ -48,10 +48,15 @@ if args.contains("--dump-state") {
         let scanner = UsageScanner(claudeRoot: home.appendingPathComponent(".claude/projects"),
                                    codexRoot: paths.sessions, geminiRoot: paths.geminiLogs,
                                    cacheFile: cache, ratesFile: rates)
-        let antigravity = try? T3TurnUsage.read(database: paths.database, driver: "antigravity",
-                                                since: scanner.weekStart(now: start))
-        if antigravity == nil { print("antigravity: cannot read the T3 database") }
-        for summary in try scanner.scan(now: start, antigravity: antigravity) {
+        let settings = home.appendingPathComponent(".t3/userdata/settings.json")
+        let providers = ActiveProviders.read(settingsFile: settings) ?? ActiveProviders.fallback
+        print("active: " + providers.map { "\($0.name) (\($0.instanceId))" }.joined(separator: ", "))
+        let t3Usage = ActiveProviders.t3Usage(for: providers, database: paths.database,
+                                              since: scanner.weekStart(now: start)) { row, error in
+            print("\(row.instanceId): cannot read the T3 database (\(error))")
+        }
+        let active = Set(providers.map(\.provider))
+        for summary in try scanner.scan(now: start, t3Usage: t3Usage) where active.contains(summary.provider) {
             print("\(summary.provider.rawValue) today: \(formatUsage(summary.today, usd: summary.todayUSD, unpricedTokens: summary.todayUnpricedTokens))")
             print("\(summary.provider.rawValue) 7d: \(formatUsage(summary.week, usd: summary.weekUSD, unpricedTokens: summary.unpricedTokens))")
         }

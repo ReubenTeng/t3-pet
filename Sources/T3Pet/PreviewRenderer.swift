@@ -53,7 +53,11 @@ enum PreviewRenderer {
         }
         let costs = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0.usd + 1) })
         let context = Dictionary(uniqueKeysWithValues: snapshot.threads.map { ($0.id, 85) })
-        let tray = TrayView(snapshot: snapshot, usage: usage, limits: limits, usageUnavailable: false,
+        let providers = ActiveProviders.fallback + [
+            ProviderRow(provider: .antigravity, name: "Antigravity", instanceId: "antigravity", readsT3Database: true),
+            ProviderRow(provider: .geminiCLI, name: "Gemini CLI", instanceId: "acpRegistry_gemini_cli", readsT3Database: false),
+        ]
+        let tray = TrayView(snapshot: snapshot, usage: usage, providers: providers, limits: limits, usageUnavailable: false,
                             threadUsage: TrayThreadUsage(costs: costs, topCost: ranked, contextWarnings: context)) { _ in }
         let renderer = ImageRenderer(content: tray.contents.frame(width: 360)
             .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16)))
