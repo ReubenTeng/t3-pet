@@ -122,15 +122,20 @@ struct TrayView: View {
     private func spendBars(_ daily: [DailySpend]) -> some View {
         let maxUSD = daily.compactMap(\.usd).max() ?? 0
         let maxTokens = max(daily.map(\.tokens).max() ?? 0, 1)
-        return HStack(alignment: .bottom, spacing: 3) {
+        return HStack(alignment: .bottom, spacing: 4) {
             ForEach(daily, id: \.day) { day in
                 let fraction = day.usd.map { maxUSD > 0 ? $0 / maxUSD : 0 } ?? Double(day.tokens) / Double(maxTokens)
-                Capsule().fill(Color.accentColor.opacity(day.usd == nil || day.tokens == 0 ? 0.4 : 1))
-                    .frame(width: 9, height: max(1, 18 * min(fraction, 1)))
+                RoundedRectangle(cornerRadius: 1.5).fill(.secondary.opacity(0.15))
+                    .overlay(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Color.accentColor.opacity(day.usd == nil ? 0.45 : 1))
+                            .frame(height: day.tokens == 0 ? 0 : max(2, 24 * min(fraction, 1)))
+                    }
+                    .frame(width: 14, height: 24)
                     .help(spendDayLabel(day))
             }
         }
-        .frame(height: 18, alignment: .bottom)
+        .frame(height: 24, alignment: .bottom)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Daily spend: \(daily.map(spendDayLabel).joined(separator: "; "))")
     }
