@@ -32,6 +32,8 @@ struct SQLiteRow {
     }
 
     func int(_ column: Int32) -> Int32 { sqlite3_column_int(statement, column) }
+
+    func int64(_ column: Int32) -> Int { Int(sqlite3_column_int64(statement, column)) }
 }
 
 final class SQLiteDatabase {

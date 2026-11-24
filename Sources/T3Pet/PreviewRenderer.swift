@@ -46,7 +46,8 @@ enum PreviewRenderer {
             ], asOf: now),
             .codex: .noData("No limits in session logs"),
         ]
-        let usage = [spend(.claude, today: 4.10, week: 19.32), spend(.codex, today: 1.20, week: 6.52)]
+        let usage = [spend(.claude, today: 4.10, week: 19.32), spend(.codex, today: 1.20, week: 6.52),
+                     spend(.antigravity, today: 0, week: 60.08)]
         let tray = TrayView(snapshot: snapshot, usage: usage, limits: limits, usageUnavailable: false) { _ in }
         let renderer = ImageRenderer(content: tray.contents.frame(width: 360)
             .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16)))

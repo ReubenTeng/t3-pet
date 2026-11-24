@@ -48,7 +48,10 @@ if args.contains("--dump-state") {
         let scanner = UsageScanner(claudeRoot: home.appendingPathComponent(".claude/projects"),
                                    codexRoot: home.appendingPathComponent(".codex/sessions"),
                                    cacheFile: cache, ratesFile: rates)
-        for summary in try scanner.scan(now: start) {
+        let antigravity = try? T3TurnUsage.read(database: paths.database, driver: "antigravity",
+                                                since: scanner.weekStart(now: start))
+        if antigravity == nil { print("antigravity: cannot read the T3 database") }
+        for summary in try scanner.scan(now: start, antigravity: antigravity) {
             print("\(summary.provider.rawValue) today: \(formatUsage(summary.today, usd: summary.todayUSD, unpricedTokens: summary.todayUnpricedTokens))")
             print("\(summary.provider.rawValue) 7d: \(formatUsage(summary.week, usd: summary.weekUSD, unpricedTokens: summary.unpricedTokens))")
         }

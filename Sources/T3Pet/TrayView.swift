@@ -39,7 +39,8 @@ struct TrayView: View {
             }
             Divider()
             sectionLabel("Usage")
-            ForEach(Provider.allCases, id: \.self) { provider in
+            ForEach(Provider.allCases.filter { $0 != .antigravity || usage.contains { $0.provider == .antigravity } },
+                    id: \.self) { provider in
                 providerUsage(provider)
             }
         }
@@ -57,7 +58,10 @@ struct TrayView: View {
 
     private func providerUsage(_ provider: Provider) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(provider == .claude ? "Claude" : "Codex").font(.callout.weight(.semibold))
+            Text(provider.displayName).font(.callout.weight(.semibold))
+            if provider == .antigravity {
+                Text("No plan limit data on this Mac").font(.caption).foregroundStyle(.secondary)
+            } else {
             switch limits[provider] {
             case .ok(let windows, _):
                 ForEach(windows.indices, id: \.self) { index in limitBar(windows[index]) }
@@ -65,6 +69,7 @@ struct TrayView: View {
                 Text("No data: \(reason)").font(.caption).foregroundStyle(.secondary)
             case nil:
                 Text("Checking limits…").font(.caption).foregroundStyle(.secondary)
+            }
             }
             if let spend = usage.first(where: { $0.provider == provider }) {
                 Text("Today \(cost(spend.todayUSD)) · 7d \(cost(spend.weekUSD))")
@@ -170,6 +175,16 @@ private extension ThreadState {
         case .ready: .green
         case .running: .blue
         case .idle, .sleeping: .secondary
+        }
+    }
+}
+
+private extension Provider {
+    var displayName: String {
+        switch self {
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .antigravity: "Antigravity"
         }
     }
 }

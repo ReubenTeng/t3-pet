@@ -42,6 +42,6 @@ public struct Pricing: Sendable {
     }
 
     private func findRate(_ model: String) -> Rate? {
-        rates[model] ?? rates["anthropic/\(model)"] ?? rates["openai/\(model)"]
+        rates[model] ?? rates["anthropic/\(model)"] ?? rates["openai/\(model)"] ?? rates["gemini/\(model)"]
     }
 }

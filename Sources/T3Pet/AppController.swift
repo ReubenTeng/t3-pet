@@ -46,8 +46,21 @@ private actor UsageWorker {
     func read() -> (usage: Result<[UsageSummary], Error>, limits: LimitStatus) {
         let now = Date.now
         let files = recentJSONLFiles(in: paths.sessions, now: now)
-        let usage = Result { try scanner.scan(now: now, codexFiles: files) }
+        let usage = Result {
+            try scanner.scan(now: now, codexFiles: files, antigravity: antigravityUsage(now: now))
+        }
         return (usage, CodexLimits.latest(files: files, now: now))
+    }
+
+    /// Antigravity keeps no local usage log. T3 Code records its token counts for each turn.
+    private func antigravityUsage(now: Date) -> [Date: [String: TokenCounts]]? {
+        do {
+            return try T3TurnUsage.read(database: paths.database, driver: "antigravity", since: scanner.weekStart(now: now))
+        } catch {
+            Logger(subsystem: "dev.t3pet.T3Pet", category: "usage")
+                .error("Antigravity usage read failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
     }
 }
 

@@ -1,0 +1,82 @@
+import Foundation
+import SQLite3
+import Testing
+@testable import T3PetCore
+
+struct T3TurnUsageTests {
+    private let schema = """
+        CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY,
+          thread_id TEXT, provider TEXT NOT NULL, status TEXT NOT NULL, model TEXT, updated_at TEXT NOT NULL,
+          payload_json TEXT NOT NULL, driver TEXT, provider_instance_id TEXT);
+        CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT,
+          owner_node_id TEXT, provider TEXT NOT NULL, provider_session_id TEXT, status TEXT NOT NULL,
+          first_run_ordinal INTEGER, last_run_ordinal INTEGER, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL,
+          driver TEXT, provider_instance_id TEXT);
+        CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
+          provider_thread_id TEXT NOT NULL, node_id TEXT NOT NULL, run_attempt_id TEXT, ordinal INTEGER NOT NULL,
+          status TEXT NOT NULL, started_at TEXT, completed_at TEXT, payload_json TEXT NOT NULL);
+        INSERT INTO orchestration_v2_projection_provider_sessions VALUES
+          ('s-ag', 't', 'antigravity', 'ready', 'gemini-4-neon', '', '{}', 'antigravity', 'antigravity'),
+          ('s-cx', 't', 'codex', 'ready', 'gpt-5.5', '', '{}', 'codex', 'codex');
+        INSERT INTO orchestration_v2_projection_provider_threads VALUES
+          ('p-ag', 't', NULL, 'antigravity', 's-ag', 'idle', 1, 1, '', '{}', 'antigravity', 'antigravity'),
+          ('p-cx', 't', NULL, 'codex', 's-cx', 'idle', 1, 1, '', '{}', 'codex', 'codex');
+        INSERT INTO orchestration_v2_projection_provider_turns VALUES
+          ('today', 't', 'p-ag', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00.000Z',
+           '{"turnTokenUsage":{"inputTokens":1000,"cachedInputTokens":600,"cacheCreationTokens":0,"outputTokens":50,"reasoningTokens":20}}'),
+          ('yesterday', 't', 'p-ag', 'n', NULL, 2, 'completed', NULL, '2026-11-23T09:00:00.000Z',
+           '{"turnTokenUsage":{"inputTokens":10,"cachedInputTokens":0,"outputTokens":1}}'),
+          ('old', 't', 'p-ag', 'n', NULL, 3, 'completed', NULL, '2026-11-01T09:00:00.000Z',
+           '{"turnTokenUsage":{"inputTokens":99999,"outputTokens":1}}'),
+          ('no-usage', 't', 'p-ag', 'n', NULL, 4, 'running', '2026-11-24T09:30:00.000Z', NULL, '{}'),
+          ('codex', 't', 'p-cx', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00.000Z',
+           '{"turnTokenUsage":{"inputTokens":7,"outputTokens":7}}');
+        """
+
+    private func withDatabase(_ test: (URL) throws -> Void) throws {
+        try withTemporaryDirectory { folder in
+            let file = folder.appendingPathComponent("statev2.sqlite")
+            var connection: OpaquePointer?
+            try #require(sqlite3_open(file.path, &connection) == SQLITE_OK)
+            let result = sqlite3_exec(connection, schema, nil, nil, nil)
+            let message = String(cString: sqlite3_errmsg(connection))
+            sqlite3_close(connection)
+            try #require(result == SQLITE_OK, "\(message)")
+            try test(file)
+        }
+    }
+
+    @Test func readsAntigravityTurnsByDayAndModel() throws {
+        try withDatabase { file in
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            let since = Date(timeIntervalSince1970: 1_795_046_400) // 2026-11-18T00:00:00Z
+            let days = try T3TurnUsage.read(database: file, driver: "antigravity", since: since, calendar: calendar)
+            let today = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_795_514_400))
+            #expect(days.count == 2)
+            #expect(days[today]?["gemini-4-neon"] == TokenCounts(input: 400, output: 50, cacheRead: 600, cacheWrite: 0))
+            #expect(days[today - 86_400]?["gemini-4-neon"] == TokenCounts(input: 10, output: 1, cacheRead: 0, cacheWrite: 0))
+        }
+    }
+
+    @Test func scannerReportsAntigravityOnlyWhenGiven() throws {
+        try withTemporaryDirectory { folder in
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            let now = Date(timeIntervalSince1970: 1_795_514_400)
+            let scanner = UsageScanner(claudeRoot: folder.appendingPathComponent("claude"),
+                                       codexRoot: folder.appendingPathComponent("codex"),
+                                       cacheFile: folder.appendingPathComponent("cache.json"),
+                                       pricing: try Pricing(ratesFile: usageFixtures.appendingPathComponent("rates.json")),
+                                       calendar: calendar)
+            #expect(try scanner.scan(now: now).map(\.provider) == [.claude, .codex])
+            let counts = TokenCounts(input: 400, output: 50, cacheRead: 600, cacheWrite: 0)
+            let summaries = try scanner.scan(now: now, antigravity: [calendar.startOfDay(for: now): ["gemini-4-neon": counts]])
+            let antigravity = try #require(summaries.first { $0.provider == .antigravity })
+            #expect(antigravity.today == counts)
+            #expect(antigravity.week == counts)
+            let usd = try #require(antigravity.todayUSD)
+            #expect(abs(usd - (400 * 3e-6 + 50 * 1.5e-5 + 600 * 1.5e-7)) < 1e-12)
+        }
+    }
+}

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum Provider: String, Codable, CaseIterable, Sendable { case claude, codex }
+public enum Provider: String, Codable, CaseIterable, Sendable { case claude, codex, antigravity }
 
 public struct TokenCounts: Codable, Equatable, Sendable {
     public var input, output, cacheRead, cacheWrite: Int
@@ -115,19 +115,31 @@ public final class UsageScanner {
         self.calendar = calendar
     }
 
-    public func scan(now: Date) throws -> [UsageSummary] {
-        try scan(now: now, codexFiles: recentJSONLFiles(in: codexRoot, now: now))
+    /// Day ranges that `scan` reports: the 7 local days up to and including today.
+    public func weekStart(now: Date) -> Date {
+        let today = calendar.startOfDay(for: now)
+        return calendar.date(byAdding: .day, value: -6, to: today) ?? today
     }
 
-    package func scan(now: Date, codexFiles: [LogFile]) throws -> [UsageSummary] {
+    public func scan(now: Date, antigravity: [Date: [String: TokenCounts]]? = nil) throws -> [UsageSummary] {
+        try scan(now: now, codexFiles: recentJSONLFiles(in: codexRoot, now: now), antigravity: antigravity)
+    }
+
+    /// `antigravity` holds the counts from `T3TurnUsage`. When it is nil, the result has no Antigravity summary.
+    package func scan(now: Date, codexFiles: [LogFile],
+                      antigravity: [Date: [String: TokenCounts]]? = nil) throws -> [UsageSummary] {
         let today = calendar.startOfDay(for: now)
         let weekStart = calendar.date(byAdding: .day, value: -6, to: today) ?? today
         let keepFrom = calendar.date(byAdding: .day, value: -7, to: today) ?? today
         let cache = try scanFiles(now: now, keepFrom: keepFrom, codexFiles: codexFiles)
         let pricing = loadPricing()
-        return Provider.allCases.map { provider in
-            summarize(cache, provider: provider, today: today, weekStart: weekStart, pricing: pricing)
+        var summaries = [Provider.claude, .codex].map { provider in
+            summarize(days(cache, provider: provider), provider: provider, today: today, weekStart: weekStart, pricing: pricing)
         }
+        if let antigravity {
+            summaries.append(summarize([antigravity], provider: .antigravity, today: today, weekStart: weekStart, pricing: pricing))
+        }
+        return summaries
     }
 
     private func scanFiles(now: Date, keepFrom: Date, codexFiles: [LogFile]) throws -> Cache {
@@ -136,7 +148,7 @@ public final class UsageScanner {
         let stored = data.flatMap { try? JSONDecoder().decode(Cache.self, from: $0) }
         var cache = Cache(version: 3, calendar: stamp)
         let previous = stored?.version == cache.version && stored?.calendar == stamp ? stored?.files ?? [:] : [:]
-        for provider in Provider.allCases {
+        for provider in [Provider.claude, .codex] {
             let files = provider == .claude ? recentJSONLFiles(in: claudeRoot, now: now) : codexFiles
             for file in files {
                 let fileID = provider.rawValue + ":" + file.url.path
@@ -196,6 +208,8 @@ public final class UsageScanner {
                     let day = calendar.startOfDay(for: timestamp)
                     if keepFrom <= day { stats.add(day: day, model: stats.model ?? "", counts: usage.codex) }
                 }
+            case .antigravity:
+                continue
             }
         }
         return stats
@@ -205,11 +219,16 @@ public final class UsageScanner {
     private static let contextMarker = Data(#""turn_context""#.utf8)
     private static let countMarker = Data(#""token_count""#.utf8)
 
-    private func summarize(_ cache: Cache, provider: Provider, today: Date, weekStart: Date, pricing: Pricing) -> UsageSummary {
+    private func days(_ cache: Cache, provider: Provider) -> [[Date: [String: TokenCounts]]] {
+        cache.files.values.filter { $0.provider == provider }.map(\.days)
+    }
+
+    private func summarize(_ sources: [[Date: [String: TokenCounts]]], provider: Provider, today: Date, weekStart: Date,
+                           pricing: Pricing) -> UsageSummary {
         var todayByModel: [String: TokenCounts] = [:]
         var weekByModel: [String: TokenCounts] = [:]
-        for file in cache.files.values where file.provider == provider {
-            for (day, models) in file.days where day >= weekStart && day <= today {
+        for days in sources {
+            for (day, models) in days where day >= weekStart && day <= today {
                 for (model, counts) in models {
                     weekByModel[model, default: .zero] += counts
                     if day == today { todayByModel[model, default: .zero] += counts }
