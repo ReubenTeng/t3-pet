@@ -83,7 +83,7 @@ struct TrayView: View {
         let fraction = min(max(window.usedPercent / 100, 0), 1)
         let warning = window.usedPercent >= 90
         return HStack(spacing: 8) {
-            Text(window.name).frame(width: 49, alignment: .leading)
+            Text(window.name).lineLimit(1).frame(width: 95, alignment: .leading)
             GeometryReader { track in
                 Capsule().fill(.secondary.opacity(0.2))
                     .overlay(alignment: .leading) {

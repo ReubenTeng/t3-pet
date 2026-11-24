@@ -27,9 +27,14 @@ enum PreviewRenderer {
             view.setRunning(true)
             defer { view.setRunning(false) }
             let name = "\(pet.manifest.id)-\(stateName)"
-            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw RenderError.noImage(name) }
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try save(bitmap, name: name, to: directory)
+            view.layoutSubtreeIfNeeded()
+            guard let layer = view.layer,
+                  let bitmap = CGContext(data: nil, width: Int(view.bounds.width), height: Int(view.bounds.height),
+                                         bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw RenderError.noImage(name) }
+            layer.render(in: bitmap)
+            guard let image = bitmap.makeImage() else { throw RenderError.noImage(name) }
+            try save(NSBitmapImageRep(cgImage: image), name: name, to: directory)
         }
 
         let now = Date.now
@@ -37,6 +42,7 @@ enum PreviewRenderer {
             .claude: .ok([
                 LimitWindow(name: "5-hour", usedPercent: 68, resetsAt: now + 7200),
                 LimitWindow(name: "Weekly", usedPercent: 94, resetsAt: now + 172800),
+                LimitWindow(name: "Weekly (Opus)", usedPercent: 12, resetsAt: now + 172800),
             ], asOf: now),
             .codex: .noData("No limits in session logs"),
         ]

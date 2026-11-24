@@ -14,61 +14,41 @@ struct AppPaths {
     var database: URL { fixture ?? data.appendingPathComponent("statev2.sqlite") }
 
     func stateSource() -> T3StateSource {
-        T3StateSource(userDataDir: data, database: fixture) {
-            if let fixture {
-                let runtime = fixture.deletingLastPathComponent().appendingPathComponent("server-runtime.json")
-                guard let bytes = try? Data(contentsOf: runtime),
-                      let values = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
-                      let pid = values["pid"] as? Int32 else { return [] }
-                return [pid]
-            }
+        T3StateSource(userDataDir: fixture?.deletingLastPathComponent() ?? data, database: fixture) {
+            guard fixture == nil else { return [] }
             return NSRunningApplication.runningApplications(withBundleIdentifier: "com.t3tools.t3code").map(\.processIdentifier)
         }
     }
 }
 
 private actor PollWorker {
-    let paths: AppPaths
     let library: PetLibrary
     let state: T3StateSource
-    private var userAssets: [URL: Date]?
 
     init(paths: AppPaths, library: PetLibrary) {
-        self.paths = paths
         self.library = library
         state = paths.stateSource()
     }
 
     func readState() -> PetSnapshot { state.read(now: .now) }
 
-    func reloadPetsIfChanged() -> (pets: [Pet], issues: [PetLoadIssue])? {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey]
-        let files = FileManager.default.enumerator(at: paths.userPets, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
-        var assets: [URL: Date] = [:]
-        while let file = files?.nextObject() as? URL {
-            assets[file] = (try? file.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
-        }
-        defer { userAssets = assets }
-        return assets == userAssets ? nil : library.reload()
-    }
+    func reloadPets() -> (pets: [Pet], issues: [PetLoadIssue]) { library.reload() }
 }
 
 private actor UsageWorker {
     let paths: AppPaths
-    private var scanner: UsageScanner?
+    private lazy var scanner = UsageScanner(claudeRoot: paths.home.appendingPathComponent(".claude/projects"),
+                                            codexRoot: paths.sessions, cacheFile: paths.support.appendingPathComponent("usage-cache.json"),
+                                            ratesFile: paths.data.appendingPathComponent("usage-model-rates.json"))
 
     init(paths: AppPaths) { self.paths = paths }
 
-    func scanUsage() throws -> [UsageSummary] {
-        if scanner == nil {
-            let pricing = try Pricing(ratesFile: paths.data.appendingPathComponent("usage-model-rates.json"))
-            scanner = UsageScanner(claudeRoot: paths.home.appendingPathComponent(".claude/projects"), codexRoot: paths.sessions,
-                                   cacheFile: paths.support.appendingPathComponent("usage-cache.json"), pricing: pricing)
-        }
-        return try scanner?.scan(now: .now) ?? []
+    func read() -> (usage: Result<[UsageSummary], Error>, limits: LimitStatus) {
+        let now = Date.now
+        let files = recentJSONLFiles(in: paths.sessions, now: now)
+        let usage = Result { try scanner.scan(now: now, codexFiles: files) }
+        return (usage, CodexLimits.latest(files: files, now: now))
     }
-
-    func readCodexLimits() -> LimitStatus { CodexLimits.latest(sessionsRoot: paths.sessions, now: .now) }
 }
 
 @MainActor
@@ -80,11 +60,14 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     @Published private(set) var currentPet: Pet?
 
     var warning: Bool {
-        limits.values.contains { status in
-            if case .ok(let windows, _) = status { return windows.contains { $0.usedPercent >= 90 } }
+        let now = Date.now
+        return limits.values.contains { status in
+            if case .ok(let windows, _) = status { return windows.contains { $0.usedPercent >= 90 && $0.isActive(at: now) } }
             return false
         }
     }
+
+    var canNotify: Bool { Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app" }
 
     private(set) var pets: [Pet] = []
     private(set) var issues: [PetLoadIssue] = []
@@ -95,6 +78,8 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     private let log = Logger(subsystem: "dev.t3pet.T3Pet", category: "App")
     private let panel = PetPanel()
     private lazy var tray = TrayPanel()
+    private lazy var notifications: UNUserNotificationCenter? = canNotify ? .current() : nil
+    private var previousNeedsInput: Set<String>?
     private var hoverTimer: Timer?
     private var menu: MenuBarController?
     private var hotkey: Hotkey?
@@ -102,9 +87,10 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var wal: DispatchSourceFileSystemObject?
     private var walDebounce: DispatchWorkItem?
+    private var petWatches: [DispatchSourceFileSystemObject] = []
+    private var petsDebounce: DispatchWorkItem?
     private var stateInFlight = false
     private var usageInFlight = false
-    private var codexInFlight = false
     private var claudeInFlight = false
 
     init(paths: AppPaths, noClaude: Bool) {
@@ -120,11 +106,12 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu = MenuBarController(controller: self)
         hotkey = Hotkey { [weak self] in self?.toggleVisibility() }
-        UNUserNotificationCenter.current().delegate = self
-        panel.onClick = { [weak self] in self?.openTray() }
+        notifications?.delegate = self
+        panel.onClick = { [weak self] in self?.toggleTray() }
         panel.onHover = { [weak self] overPet in self?.scheduleTray(overPet: overPet) }
         panel.onContextMenu = { [weak self] event in
             guard let self, let menu else { return }
+            cancelHoverTimer()
             NSMenu.popUpContextMenu(menu.makeMenu(includeQuit: false), with: event, for: panel.petView)
         }
         let workspace = NSWorkspace.shared.notificationCenter
@@ -176,11 +163,12 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     }
 
     func toggleNotifications() {
+        guard let notifications else { return }
         Settings.notifyNeedsInput.toggle()
         guard Settings.notifyNeedsInput else { return }
         Task {
             do {
-                _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                _ = try await notifications.requestAuthorization(options: [.alert, .sound])
             } catch {
                 log.error("Could not request notifications: \(error.localizedDescription, privacy: .public)")
             }
@@ -200,9 +188,12 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     ) async -> UNNotificationPresentationOptions { [.banner, .sound] }
 
     private func notifyNewRequests(in next: PetSnapshot) {
-        guard Settings.notifyNeedsInput, next.source == .ok else { return }
-        let previous = Set(snapshot.threads.filter { $0.state == .needsInput }.map(\.id))
-        for thread in next.threads where thread.state == .needsInput && !previous.contains(thread.id) {
+        guard next.source == .ok else { return }
+        let requests = next.threads.filter { $0.state == .needsInput }
+        let previous = previousNeedsInput
+        previousNeedsInput = Set(requests.map(\.id))
+        guard let previous, Settings.notifyNeedsInput, let notifications else { return }
+        for thread in requests where !previous.contains(thread.id) {
             let content = UNMutableNotificationContent()
             content.title = "\(thread.title) needs your input"
             content.sound = .default
@@ -210,7 +201,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
             let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
             Task {
                 do {
-                    try await UNUserNotificationCenter.current().add(request)
+                    try await notifications.add(request)
                 } catch {
                     log.error("Could not post notification: \(error.localizedDescription, privacy: .public)")
                 }
@@ -218,9 +209,13 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         }
     }
 
-    private func scheduleTray(overPet: Bool) {
+    private func cancelHoverTimer() {
         hoverTimer?.invalidate()
         hoverTimer = nil
+    }
+
+    private func scheduleTray(overPet: Bool) {
+        cancelHoverTimer()
         guard overPet, !tray.isVisible else { return }
         let timer = Timer(timeInterval: 0.4, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.openTray() }
@@ -230,12 +225,16 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     }
 
     private func openTray() {
-        hoverTimer?.invalidate()
-        hoverTimer = nil
+        cancelHoverTimer()
         tray.show(nextTo: panel, content: LiveTrayContent(controller: self) { [weak self] id in
             self?.tray.dismiss()
             ThreadOpener.open(threadId: id)
         })
+    }
+
+    private func toggleTray() {
+        cancelHoverTimer()
+        if tray.isVisible { tray.dismiss() } else { openTray() }
     }
 
     func openPetsFolder() {
@@ -259,12 +258,47 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
 
     private func reloadPets() {
         Task {
-            guard let loaded = await worker.reloadPetsIfChanged() else { return }
+            let loaded = await worker.reloadPets()
             pets = loaded.pets
             issues = loaded.issues
             for issue in issues { log.warning("Skipped \(issue.folder.lastPathComponent, privacy: .public): \(issue.reason, privacy: .public)") }
             applyPet()
         }
+    }
+
+    private func watchPets() {
+        petWatches.forEach { $0.cancel() }
+        petWatches.removeAll()
+        let root = paths.userPets
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey]
+        let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
+        let assets = entries?.compactMap { entry -> URL? in
+            guard let url = entry as? URL, let values = try? url.resourceValues(forKeys: keys),
+                  values.isDirectory == true || values.isRegularFile == true else { return nil }
+            return url
+        } ?? []
+        for url in [root] + assets {
+            let descriptor = Darwin.open(url.path, O_EVTONLY | O_CLOEXEC | O_NOFOLLOW)
+            guard descriptor >= 0 else { continue }
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor,
+                eventMask: [.write, .extend, .delete, .rename, .revoke], queue: .main)
+            source.setCancelHandler { Darwin.close(descriptor) }
+            source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.schedulePetsReload() } }
+            petWatches.append(source)
+            source.resume()
+        }
+    }
+
+    private func schedulePetsReload() {
+        petsDebounce?.cancel()
+        let reload = DispatchWorkItem { [weak self] in
+            guard let self, !Settings.hidden else { return }
+            self.watchPets()
+            self.reloadPets()
+        }
+        petsDebounce = reload
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200), execute: reload)
     }
 
     private func applyPet() {
@@ -281,15 +315,14 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     private func startPolling() {
         pollState()
         pollUsage()
-        pollCodex()
         pollClaude()
         attachWAL()
+        watchPets()
         repeatEvery(1) { [weak self] in
             self?.pollState()
             self?.attachWAL()
-            self?.reloadPets()
         }
-        repeatEvery(60) { [weak self] in self?.pollUsage(); self?.pollCodex() }
+        repeatEvery(60) { [weak self] in self?.pollUsage() }
         repeatEvery(300) { [weak self] in self?.pollClaude() }
     }
 
@@ -309,6 +342,10 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         walDebounce = nil
         wal?.cancel()
         wal = nil
+        petsDebounce?.cancel()
+        petsDebounce = nil
+        petWatches.forEach { $0.cancel() }
+        petWatches.removeAll()
     }
 
     private func attachWAL() {
@@ -340,9 +377,11 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         Task {
             let next = await worker.readState()
             stateInFlight = false
-            guard !Settings.hidden, next != snapshot else { return }
-            notifyNewRequests(in: next)
-            snapshot = next
+            guard !Settings.hidden else { return }
+            if next != snapshot || previousNeedsInput == nil {
+                notifyNewRequests(in: next)
+                if next != snapshot { snapshot = next }
+            }
             updatePetState()
         }
     }
@@ -352,24 +391,16 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         usageInFlight = true
         Task {
             defer { usageInFlight = false }
+            let result = await usageWorker.read()
             do {
-                let result = try await usageWorker.scanUsage()
-                if result != usage { usage = result }
+                let summaries = try result.usage.get()
+                if summaries != usage { usage = summaries }
                 if usageUnavailable { usageUnavailable = false }
             } catch {
                 if !usageUnavailable { usageUnavailable = true }
                 log.error("Usage scan failed: \(error.localizedDescription, privacy: .public)")
             }
-        }
-    }
-
-    private func pollCodex() {
-        guard !codexInFlight else { return }
-        codexInFlight = true
-        Task {
-            let result = await usageWorker.readCodexLimits()
-            codexInFlight = false
-            setLimits(result, for: .codex)
+            setLimits(result.limits, for: .codex)
         }
     }
 

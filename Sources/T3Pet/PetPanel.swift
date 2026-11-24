@@ -13,6 +13,7 @@ final class PetPanel: NSPanel {
     private var press: (mouse: CGPoint, origin: CGPoint)?
     private var dragging = false
     private var isHovering = false
+    private var isPointerNear = false
 
     init() {
         super.init(contentRect: CGRect(x: 0, y: 0, width: 64, height: 64),
@@ -26,7 +27,10 @@ final class PetPanel: NSPanel {
         hidesOnDeactivate = false
         acceptsMouseMovedEvents = true
         contentView = petView
-        petView.onFrame = { [weak self] in self?.updateMouse() }
+        petView.onFrame = { [weak self] in
+            guard let self, self.isPointerNear || self.isHovering else { return }
+            self.updateMouse()
+        }
         petView.onMouseDown = { [weak self] _ in self?.beginPress() }
         petView.onMouseDragged = { [weak self] _ in self?.movePress() }
         petView.onMouseUp = { [weak self] _ in self?.endPress() }
@@ -85,8 +89,9 @@ final class PetPanel: NSPanel {
 
     private func updateMouse() {
         guard isVisible, press == nil else { return }
-        let point = petView.convert(convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
-        let ignore = !petView.takesMouse(at: point)
+        let location = NSEvent.mouseLocation
+        isPointerNear = frame.insetBy(dx: -4, dy: -4).contains(location)
+        let ignore = !isPointerNear || !petView.takesMouse(at: petView.convert(convertPoint(fromScreen: location), from: nil))
         if ignoresMouseEvents != ignore { ignoresMouseEvents = ignore }
         setHovering(!ignore)
     }
@@ -120,8 +125,8 @@ final class PetPanel: NSPanel {
             place(saved: frame.origin)
             Settings.origin = frame.origin
         } else {
+            updateMouse()
             onClick?()
         }
-        updateMouse()
     }
 }

@@ -44,7 +44,7 @@ final class TrayPanel: NSPanel {
             guard let self else { return event }
             if event.type == .keyDown {
                 if event.keyCode == 53, isKeyWindow { dismiss(); return nil }
-            } else if event.window !== self {
+            } else if event.window !== self && !(event.window === pet && event.type == .leftMouseDown) {
                 dismiss()
             }
             return event

@@ -63,7 +63,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         let notify = makeItem("Notify When Input Needed", #selector(toggleNotifications))
-        notify.state = Settings.notifyNeedsInput ? .on : .off
+        notify.isEnabled = controller.canNotify
+        notify.state = controller.canNotify && Settings.notifyNeedsInput ? .on : .off
         menu.addItem(notify)
         let retry = makeItem("Retry Claude Usage", #selector(retryClaude))
         retry.isEnabled = controller.canRetryClaude

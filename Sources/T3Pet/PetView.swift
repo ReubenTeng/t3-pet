@@ -6,24 +6,35 @@ import T3PetCore
 final class PetView: NSView {
     private struct Frame {
         let image: CGImage
-        let pixels: Data
+        let pixels: Data?
         let stride: Int
+        let textRect: CGRect?
 
-        init?(_ image: CGImage) {
+        init?(_ image: CGImage, textRect: CGRect? = nil) {
+            self.image = image
+            self.textRect = textRect
+            if textRect != nil {
+                stride = 0
+                pixels = nil
+                return
+            }
             guard let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
                                          bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
                   let bytes = bitmap.data else { return nil }
             bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            self.image = image
             stride = bitmap.bytesPerRow
             pixels = Data(bytes: bytes, count: stride * image.height)
         }
 
         func contains(_ point: CGPoint, in bounds: CGRect) -> Bool {
-            guard bounds.contains(point) else { return false }
-            let column = min(image.width - 1, Int((point.x - bounds.minX) / bounds.width * CGFloat(image.width)))
-            let row = max(0, image.height - 1 - Int((point.y - bounds.minY) / bounds.height * CGFloat(image.height)))
+            guard bounds.contains(point), !bounds.isEmpty else { return false }
+            let xRatio = (point.x - bounds.minX) / bounds.width
+            let yRatio = (point.y - bounds.minY) / bounds.height
+            if let textRect { return textRect.contains(CGPoint(x: xRatio, y: yRatio)) }
+            guard let pixels else { return false }
+            let column = min(image.width - 1, Int(xRatio * CGFloat(image.width)))
+            let row = max(0, image.height - 1 - Int(yRatio * CGFloat(image.height)))
             return pixels[row * stride + column * 4 + 3] >= 26
         }
     }
@@ -37,7 +48,13 @@ final class PetView: NSView {
     private var pet: Pet?
     private var clips: [PetClipKey: [Frame]] = [:]
     private var currentFrame: Frame?
-    private var timer: Timer?
+    private let spriteLayer = CALayer()
+    private let badgeLayer = CALayer()
+    private let warningLayer = CALayer()
+    private var frameTimer: Timer?
+    private var frameInterval: TimeInterval?
+    private var transitionTimer: Timer?
+    private var transitionDeadline: TimeInterval?
     private var state: ThreadState = .idle
     private var stateStart = ProcessInfo.processInfo.systemUptime
     private var warningStart: TimeInterval?
@@ -46,10 +63,43 @@ final class PetView: NSView {
     private var reduceMotion = false
     private var needsInputCount = 0
 
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        spriteLayer.actions = ["contents": NSNull(), "magnificationFilter": NSNull()]
+        for child in [spriteLayer, badgeLayer, warningLayer] { layer?.addSublayer(child) }
+        badgeLayer.isHidden = true
+        warningLayer.isHidden = true
+        layoutLayers()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        layoutLayers()
+    }
+
+    private func layoutLayers() {
+        withoutAnimation {
+            spriteLayer.frame = bounds
+            badgeLayer.frame = badge
+            warningLayer.frame = warningBadge
+        }
+    }
+
+    private func withoutAnimation(_ update: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        update()
+        CATransaction.commit()
+    }
+
     func setPet(_ pet: Pet) {
         self.pet = pet
         clips.removeAll()
-        refresh()
+        spriteLayer.magnificationFilter = pet.manifest.kind == .sprite ? .nearest : .linear
+        refresh(hitAreaChanged: updateBadges())
     }
 
     func setState(_ state: ThreadState, needsInputCount: Int, warning: Bool) {
@@ -61,7 +111,7 @@ final class PetView: NSView {
         }
         self.needsInputCount = needsInputCount
         warningStart = warning ? warningStart ?? ProcessInfo.processInfo.systemUptime : nil
-        refresh(redraw: true)
+        refresh(hitAreaChanged: updateBadges())
     }
 
     func setRunning(_ value: Bool) {
@@ -71,36 +121,48 @@ final class PetView: NSView {
 
     func updateMotion() {
         reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        refresh(redraw: true)
+        refresh(hitAreaChanged: updateBadges())
     }
 
-    private func refresh(redraw: Bool = false) {
-        timer?.invalidate()
-        timer = nil
-        guard running, let pet else { return }
+    private func refresh(hitAreaChanged: Bool = false) {
+        guard running, let pet else {
+            scheduleFrames(every: nil)
+            scheduleTransition(at: nil, now: 0)
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         let elapsed = now - stateStart
-        var key = PetClipKey.for(state == .idle && elapsed >= 600 && !reduceMotion ? .sleeping : state)
-        var clipElapsed = key == .sleeping && state == .idle ? elapsed - 600 : elapsed
-        var next = state == .idle && elapsed < 600 ? 600 - elapsed : Double.infinity
+        var key = PetClipKey.for(state)
+        var clipElapsed = elapsed
+        var next = Double.infinity
+        if !reduceMotion, state == .idle || state == .ready {
+            let duration: TimeInterval = state == .idle ? 600 : 3
+            if elapsed >= duration {
+                key = state == .idle ? .sleeping : .idle
+                clipElapsed = elapsed - duration
+            } else {
+                next = stateStart + duration
+            }
+        }
         if !reduceMotion, showEnter, let spec = pet.manifest.states[PetClipKey.enter.rawValue] {
             let duration = Double(frames(for: .enter, pet: pet).count) / spec.fps
             if elapsed < duration {
                 key = .enter
                 clipElapsed = elapsed
-                next = min(next, duration - elapsed)
-            } else {
+                next = min(next, stateStart + duration)
+            } else if key == PetClipKey.for(state) {
                 clipElapsed = max(0, clipElapsed - duration)
             }
         }
         if let warningStart, !reduceMotion, key != .enter, pet.manifest.states[PetClipKey.warning.rawValue] != nil {
-            let phase = (now - warningStart).truncatingRemainder(dividingBy: 10)
+            let cycleStart = warningStart + floor((now - warningStart) / 10) * 10
+            let phase = now - cycleStart
             if phase < 2 {
                 key = .warning
                 clipElapsed = phase
-                next = min(next, 2 - phase)
+                next = min(next, cycleStart + 2)
             } else {
-                next = min(next, 10 - phase)
+                next = min(next, cycleStart + 10)
             }
         }
 
@@ -109,22 +171,44 @@ final class PetView: NSView {
         let looping = key != .enter && spec.loop
         let index = reduceMotion ? 0 : AnimationClock.frameIndex(elapsed: clipElapsed, fps: spec.fps, count: frames.count, loop: looping)
         let frame = frames.isEmpty ? nil : frames[index]
-        if redraw || currentFrame?.image !== frame?.image {
+        let frameChanged = currentFrame?.image !== frame?.image
+        if frameChanged {
             currentFrame = frame
-            needsDisplay = true
-            onFrame?()
+            spriteLayer.contents = frame?.image
         }
-        guard !reduceMotion else { return }
-        if frames.count > 1 && (looping || index < frames.count - 1) {
-            next = min(next, (floor(clipElapsed * spec.fps) + 1) / spec.fps - clipElapsed)
+        if frameChanged || hitAreaChanged { onFrame?() }
+        let animates = !reduceMotion && frames.count > 1 && (looping || index < frames.count - 1)
+        let interval = 1 / spec.fps
+        scheduleFrames(every: animates && interval.isFinite ? max(0.001, interval) : nil)
+        scheduleTransition(at: next.isFinite ? next : nil, now: now)
+    }
+
+    private func scheduleFrames(every interval: TimeInterval?) {
+        guard interval != frameInterval else { return }
+        frameTimer?.invalidate()
+        frameTimer = nil
+        frameInterval = interval
+        if let interval { frameTimer = makeTimer(interval, repeats: true) }
+    }
+
+    private func scheduleTransition(at deadline: TimeInterval?, now: TimeInterval) {
+        guard deadline != transitionDeadline else { return }
+        transitionTimer?.invalidate()
+        transitionTimer = nil
+        transitionDeadline = deadline
+        if let deadline { transitionTimer = makeTimer(max(0.001, deadline - now), repeats: false) }
+    }
+
+    private func makeTimer(_ interval: TimeInterval, repeats: Bool) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: repeats) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if !repeats { self?.transitionDeadline = nil }
+                self?.refresh()
+            }
         }
-        guard next.isFinite else { return }
-        let timer = Timer(timeInterval: max(next, 0.001), repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
-        }
-        timer.tolerance = min(0.01, max(0, next * 0.1))
+        if repeats { timer.tolerance = interval * 0.1 }
         RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        return timer
     }
 
     private func frames(for key: PetClipKey, pet: Pet) -> [Frame] {
@@ -135,7 +219,8 @@ final class PetView: NSView {
         case let .sprite(sheet, size, count):
             if let source = CGImageSourceCreateWithURL(sheet as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
                 loaded = (0..<count).compactMap { index in
-                    image.cropping(to: CGRect(origin: CGPoint(x: CGFloat(index) * size.width, y: 0), size: size)).flatMap(Frame.init)
+                    image.cropping(to: CGRect(origin: CGPoint(x: CGFloat(index) * size.width, y: 0), size: size))
+                        .flatMap { Frame($0) }
                 }
             } else {
                 loaded = []
@@ -173,7 +258,9 @@ final class PetView: NSView {
                           width: min(size.width, ceil(textSize.width) + 1), height: min(size.height, ceil(textSize.height) + 1))
         attributed.draw(with: rect, options: options)
         NSGraphicsContext.restoreGraphicsState()
-        return bitmap.makeImage().flatMap(Frame.init)
+        let normalized = CGRect(x: rect.minX / size.width, y: rect.minY / size.height,
+                                width: rect.width / size.width, height: rect.height / size.height)
+        return bitmap.makeImage().flatMap { Frame($0, textRect: normalized) }
     }
 
     private static func color(_ hex: String?) -> NSColor {
@@ -188,15 +275,37 @@ final class PetView: NSView {
         warningStart != nil && (reduceMotion || pet?.manifest.states[PetClipKey.warning.rawValue] == nil)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        if let currentFrame, let context = NSGraphicsContext.current?.cgContext {
-            context.interpolationQuality = pet?.manifest.kind == .sprite ? .none : .high
-            context.draw(currentFrame.image, in: bounds)
+    private var badgeText: String?
+
+    private func updateBadges() -> Bool {
+        let text = needsInputCount > 0 ? (needsInputCount > 99 ? "99+" : String(needsInputCount)) : nil
+        let showWarning = showsWarningBadge
+        guard text != badgeText || warningLayer.isHidden == showWarning else { return false }
+        withoutAnimation {
+            if text != badgeText {
+                badgeText = text
+                badgeLayer.contents = text.flatMap { badgeImage($0, size: badge.size, color: .systemRed, textColor: .white) }
+                badgeLayer.isHidden = text == nil
+            }
+            if showWarning && warningLayer.contents == nil {
+                warningLayer.contents = badgeImage("!", size: warningBadge.size, color: .systemYellow, textColor: .black)
+            }
+            warningLayer.isHidden = !showWarning
         }
-        if needsInputCount > 0 {
-            drawBadge(needsInputCount > 99 ? "99+" : String(needsInputCount), in: badge, color: .systemRed, textColor: .white)
-        }
-        if showsWarningBadge { drawBadge("!", in: warningBadge, color: .systemYellow, textColor: .black) }
+        return true
+    }
+
+    private func badgeImage(_ text: String, size: CGSize, color: NSColor, textColor: NSColor) -> CGImage? {
+        let scale: CGFloat = 3
+        guard let bitmap = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                     bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        bitmap.scaleBy(x: scale, y: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+        drawBadge(text, in: CGRect(origin: .zero, size: size), color: color, textColor: textColor)
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap.makeImage()
     }
 
     private func drawBadge(_ text: String, in rect: CGRect, color: NSColor, textColor: NSColor) {
