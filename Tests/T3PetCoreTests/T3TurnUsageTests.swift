@@ -50,16 +50,76 @@ struct T3TurnUsageTests {
            '{"turnTokenUsage":{"inputTokens":5}}');
         """
 
-    private func withDatabase(_ test: (URL) throws -> Void) throws {
+    private func withDatabase(sql: String = "", _ test: (URL) throws -> Void) throws {
         try withTemporaryDirectory { folder in
             let file = folder.appendingPathComponent("statev2.sqlite")
             var connection: OpaquePointer?
             try #require(sqlite3_open(file.path, &connection) == SQLITE_OK)
-            let result = sqlite3_exec(connection, schema, nil, nil, nil)
+            let result = sqlite3_exec(connection, schema + "\n" + sql, nil, nil, nil)
             let message = String(cString: sqlite3_errmsg(connection))
             sqlite3_close(connection)
             try #require(result == SQLITE_OK, "\(message)")
             try test(file)
+        }
+    }
+
+    @Test func subtractsBothClaudeCacheCountsFromInput() throws {
+        let sql = """
+            INSERT INTO orchestration_v2_projection_provider_sessions VALUES
+              ('s-cc', 't', 'claudeAgent', 'ready', 'claude-opus-5-5', '', '{}', 'claudeAgent', 'claudeAgent');
+            INSERT INTO orchestration_v2_projection_provider_threads VALUES
+              ('p-cc', 't', NULL, 'claudeAgent', 's-cc', 'idle', 1, 1, '', '{}', 'claudeAgent', 'claudeAgent');
+            INSERT INTO orchestration_v2_projection_provider_turns VALUES
+              ('claude', 't', 'p-cc', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00Z',
+               '{"turnTokenUsage":{"inputTokens":1000,"cachedInputTokens":600,"cacheCreationTokens":300,"outputTokens":50}}');
+            """
+        try withDatabase(sql: sql) { file in
+            let since = try #require(parseISO8601("2026-11-18T00:00:00Z"))
+            let days = try T3TurnUsage.read(database: file, driver: "claudeAgent", since: since)
+            #expect(days.values.first?["claude-opus-5-5"] == TokenCounts(input: 100, output: 50, cacheRead: 600, cacheWrite: 300))
+        }
+    }
+
+    @Test func excludesUnavailableAndEmptyTurns() throws {
+        let sql = """
+            INSERT INTO orchestration_v2_projection_threads VALUES
+              ('unavailable', 'project', 'Unavailable', NULL, '{}'), ('empty', 'project', 'Empty', NULL, '{}');
+            INSERT INTO orchestration_v2_projection_provider_turns VALUES
+              ('unavailable', 'unavailable', 'p-ag', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00Z',
+               '{"turnTokenUsage":{"usageStatus":"unavailable"}}'),
+              ('unavailable-with-counts', 'unavailable', 'p-ag', 'n', NULL, 2, 'completed', NULL, '2026-11-24T09:00:00Z',
+               '{"turnTokenUsage":{"usageStatus":"unavailable","inputTokens":200}}'),
+              ('empty', 'empty', 'p-ag', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00Z',
+               '{"turnTokenUsage":{"inputTokens":0,"outputTokens":0}}'),
+              ('empty-day', 'empty', 'p-ag', 'n', NULL, 2, 'completed', NULL, '2026-11-22T09:00:00Z',
+               '{"turnTokenUsage":{}}');
+            """
+        try withDatabase(sql: sql) { file in
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            let since = try #require(parseISO8601("2026-11-18T00:00:00Z"))
+            let today = try #require(parseISO8601("2026-11-24T00:00:00Z"))
+            let days = try T3TurnUsage.read(database: file, driver: "antigravity", since: since, calendar: calendar)
+            #expect(days.count == 2)
+            #expect(days[today]?["gemini-4-neon"]?.input == 400)
+            let pricing = try Pricing(ratesFile: usageFixtures.appendingPathComponent("rates.json"))
+            let usage = try T3TurnUsage.byThread(database: file, since: since, pricing: pricing, calendar: calendar)
+            #expect(usage.totals["unavailable"] == nil)
+            #expect(usage.totals["empty"] == nil)
+            #expect(usage.topCost(since: since).map(\.id) == ["t"])
+        }
+    }
+
+    @Test func doesNotRankZeroCostTurns() throws {
+        try withDatabase { file in
+            let since = try #require(parseISO8601("2026-11-18T00:00:00Z"))
+            let rates = file.deletingLastPathComponent().appendingPathComponent("rates.json")
+            try Data(#"{"gemini-4-neon":{"input_cost_per_token":0,"output_cost_per_token":0,"cache_read_input_token_cost":0}}"#.utf8)
+                .write(to: rates)
+            let pricing = try Pricing(ratesFile: rates)
+            let usage = try T3TurnUsage.byThread(database: file, since: since, pricing: pricing)
+            #expect(usage.totals["t"]?.usd == 0)
+            #expect(usage.topCost(since: since).isEmpty)
         }
     }
 

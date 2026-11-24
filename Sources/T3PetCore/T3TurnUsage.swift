@@ -26,8 +26,9 @@ public struct ThreadUsage: Sendable {
     package func topCost(since: Date) -> [RankedThreadSpend] {
         let ranked = recent.compactMap { id, days -> RankedThreadSpend? in
             let costs = days.keys.sorted().filter { $0 >= since }.compactMap { days[$0] }
-            guard !costs.isEmpty, let (title, projectName) = names[id] else { return nil }
-            return RankedThreadSpend(id: id, title: title, projectName: projectName, usd: costs.reduce(0, +))
+            let usd = costs.reduce(0, +)
+            guard usd > 0, let (title, projectName) = names[id] else { return nil }
+            return RankedThreadSpend(id: id, title: title, projectName: projectName, usd: usd)
         }
         return Array(ranked.sorted {
             $0.usd == $1.usd ? $0.id < $1.id : $0.usd > $1.usd
@@ -53,8 +54,13 @@ public enum T3TurnUsage {
         LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = p.provider_session_id
         """
 
+    private static let availableUsage = """
+        json_extract(t.payload_json, '$.turnTokenUsage') IS NOT NULL
+        AND json_extract(t.payload_json, '$.turnTokenUsage.usageStatus') IS NOT 'unavailable'
+        """
+
     /// Token counts for each local day and model, for turns that completed on or after `since`.
-    /// T3 counts cached input as a part of `inputTokens`, and reasoning as a part of `outputTokens`.
+    /// T3 includes cache reads and writes in `inputTokens` and reasoning in `outputTokens`.
     public static func read(database: URL, driver: String, since: Date,
                             calendar: Calendar = .autoupdatingCurrent) throws -> [Date: [String: TokenCounts]] {
         let db = try SQLiteDatabase(readOnlyPath: database.path)
@@ -63,7 +69,7 @@ public enum T3TurnUsage {
             \(turnTables)
             WHERE ? IN (p.driver, p.provider)
               AND COALESCE(t.completed_at, t.started_at) >= ?
-              AND json_extract(t.payload_json, '$.turnTokenUsage') IS NOT NULL
+              AND \(availableUsage)
             """
         // ISO 8601 UTC strings sort in time order. Start one day early, then filter by local day.
         let cutoff = (since - 86_400).ISO8601Format()
@@ -72,8 +78,9 @@ public enum T3TurnUsage {
         try db.query(sql, [driver, cutoff]) { row in
             guard let timestamp = parseISO8601(row.text(0)) else { return }
             let day = calendar.startOfDay(for: timestamp)
-            guard day >= firstDay else { return }
-            days[day, default: [:]][row.text(1) ?? "", default: .zero] += tokens(row)
+            let counts = tokens(row)
+            guard day >= firstDay, counts.total > 0 else { return }
+            days[day, default: [:]][row.text(1) ?? "", default: .zero] += counts
         }
         return days
     }
@@ -89,7 +96,7 @@ public enum T3TurnUsage {
                 WHEN json_extract(thread.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                 THEN json_extract(thread.payload_json, '$.lineage.rootThreadId') ELSE thread.thread_id END
             LEFT JOIN projection_projects project ON project.project_id = owner.project_id
-            WHERE owner.deleted_at IS NULL AND json_extract(t.payload_json, '$.turnTokenUsage') IS NOT NULL
+            WHERE owner.deleted_at IS NULL AND \(availableUsage)
             """
         let firstDay = calendar.startOfDay(for: since)
         let cutoff = (firstDay - 86_400).ISO8601Format()
@@ -98,9 +105,10 @@ public enum T3TurnUsage {
         var names: [String: (String, String?)] = [:]
         try db.query(sql) { row in
             guard let id = row.text(6), let title = row.text(7) else { return }
+            let counts = tokens(row)
+            guard counts.total > 0 else { return }
             names[id] = (title, row.text(8))
             let model = row.text(1) ?? ""
-            let counts = tokens(row)
             totals[id, default: [:]][model, default: .zero] += counts
             if let time = row.text(0), time >= cutoff, let date = parseISO8601(time) {
                 let day = calendar.startOfDay(for: date)
@@ -118,7 +126,8 @@ public enum T3TurnUsage {
     private static func tokens(_ row: SQLiteRow) -> TokenCounts {
         let input = max(0, row.int64(2))
         let cached = min(max(0, row.int64(3)), input)
-        return TokenCounts(input: input - cached, output: max(0, row.int64(5)),
-                           cacheRead: cached, cacheWrite: max(0, row.int64(4)))
+        let cacheWrite = max(0, row.int64(4))
+        return TokenCounts(input: max(0, input - cached - cacheWrite), output: max(0, row.int64(5)),
+                           cacheRead: cached, cacheWrite: cacheWrite)
     }
 }
