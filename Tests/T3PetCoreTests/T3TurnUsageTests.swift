@@ -27,9 +27,12 @@ struct T3TurnUsageTests {
           ('s-ag', 't', 'antigravity', 'ready', 'gemini-4-neon', '', '{}', 'antigravity', 'antigravity'),
           ('s-cx', 't', 'codex', 'ready', 'gpt-5.5', '', '{}', 'codex', 'codex');
         INSERT INTO orchestration_v2_projection_provider_threads VALUES
-          ('p-ag', 't', NULL, 'antigravity', 's-ag', 'idle', 1, 1, '', '{}', 'antigravity', 'antigravity'),
-          ('p-cx', 't', NULL, 'codex', 's-cx', 'idle', 1, 1, '', '{}', 'codex', 'codex'),
-          ('p-sub', 'child', NULL, 'codex', 's-cx', 'idle', 1, 1, '', '{}', 'codex', 'codex'),
+          ('p-ag', 't', NULL, 'antigravity', 's-ag', 'idle', 1, 1, '2026-11-24T08:00:00Z',
+           '{"contextUsage":{"usedTokens":910,"maxTokens":1000}}', 'antigravity', 'antigravity'),
+          ('p-cx', 't', NULL, 'codex', 's-cx', 'idle', 1, 1, '2026-11-24T09:00:00Z',
+           '{"contextUsage":{"usedTokens":850,"maxTokens":1000}}', 'codex', 'codex'),
+          ('p-sub', 'child', NULL, 'codex', 's-cx', 'idle', 1, 1, '2026-11-24T10:00:00Z',
+           '{"contextUsage":{"usedTokens":950,"maxTokens":1000}}', 'codex', 'codex'),
           ('p-gm', 't', NULL, 'acpRegistry_gemini_cli', NULL, 'idle', 1, 1, '', '{}', 'acpRegistry', 'acpRegistry_gemini_cli');
         INSERT INTO orchestration_v2_projection_provider_turns VALUES
           ('today', 't', 'p-ag', 'n', NULL, 1, 'completed', NULL, '2026-11-24T09:00:00.000Z',
@@ -108,6 +111,13 @@ struct T3TurnUsageTests {
             #expect(top.first?.projectName == "Test Project")
             #expect(abs((top.first?.usd ?? 0) - recentCost) < 1e-12)
             #expect(usage.topCost(since: today + 86_400).isEmpty)
+        }
+    }
+
+    @Test func readsRootContextWithoutSubagents() throws {
+        try withDatabase { file in
+            let warnings = try ProviderThreadContext.readWarnings(database: file)
+            #expect(warnings == ["t": 85])
         }
     }
 

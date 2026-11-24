@@ -41,6 +41,7 @@ private actor UsageWorker {
     private var lastThreadRead: ContinuousClock.Instant?
     private var threadRevision: (db: FileStamp, wal: FileStamp?)?
     private var threadUsage: ThreadUsage?
+    private var contextWarnings: [String: Int] = [:]
     private lazy var scanner = UsageScanner(claudeRoot: paths.home.appendingPathComponent(".claude/projects"),
                                             codexRoot: paths.sessions, geminiRoot: paths.geminiLogs,
                                             cacheFile: paths.support.appendingPathComponent("usage-cache.json"),
@@ -50,18 +51,19 @@ private actor UsageWorker {
 
     func read() -> (usage: Result<[UsageSummary], Error>, limits: LimitStatus, threads: TrayThreadUsage) {
         let now = Date.now
+        let threads = readThreads(now: now)
         let files = recentJSONLFiles(in: paths.sessions, now: now)
         let usage = Result {
             try scanner.scan(now: now, codexFiles: files, antigravity: antigravityUsage(now: now))
         }
-        return (usage, CodexLimits.latest(files: files, now: now), readThreads(now: now))
+        return (usage, CodexLimits.latest(files: files, now: now), threads)
     }
 
     private func readThreads(now: Date) -> TrayThreadUsage {
         let since = scanner.weekStart(now: now)
         refreshThreadUsage(since: since)
-        guard let threadUsage else { return TrayThreadUsage() }
-        return TrayThreadUsage(costs: threadUsage.totals.compactMapValues(\.usd), topCost: threadUsage.topCost(since: since))
+        return TrayThreadUsage(costs: threadUsage?.totals.compactMapValues(\.usd) ?? [:],
+                               topCost: threadUsage?.topCost(since: since) ?? [], contextWarnings: contextWarnings)
     }
 
     private func refreshThreadUsage(since: Date) {
@@ -70,18 +72,24 @@ private actor UsageWorker {
         let path = paths.database.path
         guard let db = FileStamp(path) else {
             threadUsage = nil
+            contextWarnings = [:]
             threadRevision = nil
             return
         }
         let wal = FileStamp(path + "-wal")
         guard threadRevision?.db != db || threadRevision?.wal != wal else { return }
         lastThreadRead = instant
+        threadRevision = (db, wal)
+        let log = Logger(subsystem: "dev.t3pet.T3Pet", category: "usage")
         do {
             threadUsage = try T3TurnUsage.byThread(database: paths.database, since: since, pricing: scanner.pricing())
-            threadRevision = (db, wal)
         } catch {
-            Logger(subsystem: "dev.t3pet.T3Pet", category: "usage")
-                .error("Thread cost read failed: \(String(describing: error), privacy: .public)")
+            log.error("Thread cost read failed: \(String(describing: error), privacy: .public)")
+        }
+        do {
+            contextWarnings = try ProviderThreadContext.readWarnings(database: paths.database)
+        } catch {
+            log.error("Thread context read failed: \(String(describing: error), privacy: .public)")
         }
     }
 

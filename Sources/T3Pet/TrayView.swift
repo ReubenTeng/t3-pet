@@ -4,6 +4,7 @@ import T3PetCore
 struct TrayThreadUsage: Equatable, Sendable {
     var costs: [String: Double] = [:]
     var topCost: [RankedThreadSpend] = []
+    var contextWarnings: [String: Int] = [:]
 }
 
 struct TrayView: View {
@@ -35,7 +36,8 @@ struct TrayView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     sectionLabel(section.state.trayTitle, color: section.state.trayColor)
                     ForEach(section.rows) { thread in
-                        TrayThreadRow(thread: thread, usd: threadUsage.costs[thread.id]) { openThread(thread.id) }
+                        TrayThreadRow(thread: thread, usd: threadUsage.costs[thread.id],
+                                      contextPercent: threadUsage.contextWarnings[thread.id]) { openThread(thread.id) }
                     }
                     if section.hiddenCount > 0 {
                         Text("\(section.hiddenCount) more running")
@@ -152,6 +154,7 @@ private func cost(_ value: Double?) -> String {
 private struct TrayThreadRow: View {
     let thread: ThreadSummary
     let usd: Double?
+    let contextPercent: Int?
     let open: () -> Void
 
     var body: some View {
@@ -164,8 +167,13 @@ private struct TrayThreadRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(thread.title).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                        if let contextPercent, thread.state == .running || thread.state == .needsInput {
+                            Text("ctx \(contextPercent)%").font(.caption).monospacedDigit().fixedSize()
+                                .foregroundStyle(.orange)
+                                .accessibilityLabel("Context usage: \(contextPercent)%")
+                        }
                         if let usd {
-                            Spacer(minLength: 0)
                             Text(cost(usd)).font(.caption).monospacedDigit().fixedSize()
                         }
                     }

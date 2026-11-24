@@ -52,8 +52,9 @@ enum PreviewRenderer {
             RankedThreadSpend(id: thread.id, title: thread.title, projectName: thread.projectName, usd: usd)
         }
         let costs = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0.usd + 1) })
+        let context = Dictionary(uniqueKeysWithValues: snapshot.threads.map { ($0.id, 85) })
         let tray = TrayView(snapshot: snapshot, usage: usage, limits: limits, usageUnavailable: false,
-                            threadUsage: TrayThreadUsage(costs: costs, topCost: ranked)) { _ in }
+                            threadUsage: TrayThreadUsage(costs: costs, topCost: ranked, contextWarnings: context)) { _ in }
         let renderer = ImageRenderer(content: tray.contents.frame(width: 360)
             .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16)))
         renderer.scale = 2
