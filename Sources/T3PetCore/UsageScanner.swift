@@ -32,6 +32,27 @@ public struct TokenCounts: Codable, Equatable, Sendable {
     }
 }
 
+public struct DailySpend: Equatable, Sendable {
+    public let day: Date
+    public let usd: Double?
+    public let tokens: Int
+
+    public init(day: Date, usd: Double?, tokens: Int) {
+        self.day = day
+        self.usd = usd
+        self.tokens = tokens
+    }
+
+    static func week(_ models: [Date: [String: TokenCounts]], starting firstDay: Date,
+                     calendar: Calendar, pricing: Pricing) -> [DailySpend] {
+        (0..<7).map { offset in
+            let day = calendar.date(byAdding: .day, value: offset, to: firstDay) ?? firstDay
+            let (counts, cost, unpriced) = UsageScanner.totals(models[day] ?? [:], pricing: pricing)
+            return DailySpend(day: day, usd: unpriced == 0 ? cost : nil, tokens: counts.total)
+        }
+    }
+}
+
 public struct UsageSummary: Equatable, Sendable {
     public let provider: Provider
     public let today: TokenCounts
@@ -40,9 +61,10 @@ public struct UsageSummary: Equatable, Sendable {
     public let week: TokenCounts
     public let weekUSD: Double?
     public let unpricedTokens: Int
+    public let daily: [DailySpend]
 
     public init(provider: Provider, today: TokenCounts, todayUSD: Double?, todayUnpricedTokens: Int,
-                week: TokenCounts, weekUSD: Double?, unpricedTokens: Int) {
+                week: TokenCounts, weekUSD: Double?, unpricedTokens: Int, daily: [DailySpend]) {
         self.provider = provider
         self.today = today
         self.todayUSD = todayUSD
@@ -50,6 +72,7 @@ public struct UsageSummary: Equatable, Sendable {
         self.week = week
         self.weekUSD = weekUSD
         self.unpricedTokens = unpricedTokens
+        self.daily = daily
     }
 }
 
@@ -277,20 +300,21 @@ public final class UsageScanner {
 
     private func summarize(_ sources: [[Date: [String: TokenCounts]]], provider: Provider, today: Date, weekStart: Date,
                            pricing: Pricing) -> UsageSummary {
-        var todayByModel: [String: TokenCounts] = [:]
+        var modelsByDay: [Date: [String: TokenCounts]] = [:]
         var weekByModel: [String: TokenCounts] = [:]
         for days in sources {
             for (day, models) in days where day >= weekStart && day <= today {
                 for (model, counts) in models {
                     weekByModel[model, default: .zero] += counts
-                    if day == today { todayByModel[model, default: .zero] += counts }
+                    modelsByDay[day, default: [:]][model, default: .zero] += counts
                 }
             }
         }
-        let (todayCounts, todayUSD, todayUnpriced) = Self.totals(todayByModel, pricing: pricing)
+        let (todayCounts, todayUSD, todayUnpriced) = Self.totals(modelsByDay[today] ?? [:], pricing: pricing)
         let (weekCounts, weekUSD, weekUnpriced) = Self.totals(weekByModel, pricing: pricing)
         return UsageSummary(provider: provider, today: todayCounts, todayUSD: todayUSD, todayUnpricedTokens: todayUnpriced,
-                            week: weekCounts, weekUSD: weekUSD, unpricedTokens: weekUnpriced)
+                            week: weekCounts, weekUSD: weekUSD, unpricedTokens: weekUnpriced,
+                            daily: DailySpend.week(modelsByDay, starting: weekStart, calendar: calendar, pricing: pricing))
     }
 
     static func totals(_ models: [String: TokenCounts], pricing: Pricing, emptyCost: Double? = 0) -> (TokenCounts, Double?, Int) {

@@ -1,6 +1,6 @@
 # T3 Pet
 
-A small animated pet that floats above your windows and shows the state of your [T3 Code](https://github.com/pingdotgg/t3code) threads. It also shows your Claude and Codex usage.
+A small animated pet that floats above your windows and shows the state of your [T3 Code](https://github.com/pingdotgg/t3code) threads. It also shows your model usage.
 
 ![Pets](docs/pets-preview.png)
 
@@ -20,7 +20,7 @@ The pet shows the most important state of all your threads:
 Hover over the pet or click it to open the tray. The tray lists the threads that need you, and it shows:
 
 - the Claude and Codex plan limits (5-hour and weekly), with the reset time
-- the token spend for today and for the last 7 days
+- the token spend for today and for the last 7 days, with one bar for each day
 - the total cost of each thread and the three highest thread costs in the last 7 days
 - an orange `ctx` marker when a running or waiting thread uses 80% or more of its context window
 
@@ -68,6 +68,7 @@ The pet only reads these files. It never writes to them:
 - `~/.t3/userdata/server-runtime.json` (to find out if T3 Code runs)
 - `~/.t3/userdata/usage-model-rates.json` (model prices)
 - `~/.claude/projects/**/*.jsonl` and `~/.codex/sessions/**/*.jsonl` (token counts and Codex limits)
+- `~/.gemini/tmp/*/chats/session-*.jsonl` (Gemini CLI token counts)
 
 The pet keeps its own data in `~/Library/Application Support/T3Pet/`. Its only network call is to the Claude usage endpoint, with your own Claude Code token.
 

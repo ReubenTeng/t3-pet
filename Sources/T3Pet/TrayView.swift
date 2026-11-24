@@ -111,11 +111,33 @@ struct TrayView: View {
                     .help(tokens(spend))
                     .accessibilityHint(tokens(spend))
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                spendBars(spend.daily)
             } else {
                 Text(usageUnavailable ? "Spend unavailable" : "Scanning…")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func spendBars(_ daily: [DailySpend]) -> some View {
+        let maxUSD = daily.compactMap(\.usd).max() ?? 0
+        let maxTokens = max(daily.map(\.tokens).max() ?? 0, 1)
+        return HStack(alignment: .bottom, spacing: 3) {
+            ForEach(daily, id: \.day) { day in
+                let fraction = day.usd.map { maxUSD > 0 ? $0 / maxUSD : 0 } ?? Double(day.tokens) / Double(maxTokens)
+                Capsule().fill(Color.accentColor.opacity(day.usd == nil || day.tokens == 0 ? 0.4 : 1))
+                    .frame(width: 9, height: max(1, 18 * min(fraction, 1)))
+                    .help(spendDayLabel(day))
+            }
+        }
+        .frame(height: 18, alignment: .bottom)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Daily spend: \(daily.map(spendDayLabel).joined(separator: "; "))")
+    }
+
+    private func spendDayLabel(_ day: DailySpend) -> String {
+        let date = day.day.formatted(.dateTime.month(.abbreviated).day())
+        return day.usd.map { "\(date): \(cost($0))" } ?? "\(date): \(day.tokens.formatted()) tokens, cost unknown"
     }
 
     private func limitBar(_ window: LimitWindow) -> some View {

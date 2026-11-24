@@ -46,8 +46,8 @@ enum PreviewRenderer {
             ], asOf: now),
             .codex: .noData("No limits in session logs"),
         ]
-        let usage = [spend(.claude, today: 4.10, week: 19.32), spend(.codex, today: 1.20, week: 6.52),
-                     spend(.antigravity, today: 0, week: 60.08)]
+        let usage = [spend(.claude, today: 4.10, week: 19.32, now: now), spend(.codex, today: 1.20, week: 6.52, now: now),
+                     spend(.antigravity, today: 0, week: 60.08, now: now), spend(.geminiCLI, today: 0.25, week: 4.80, now: now)]
         let ranked = zip(snapshot.threads, [3.41, 2.44, 1.20]).map { thread, usd in
             RankedThreadSpend(id: thread.id, title: thread.title, projectName: thread.projectName, usd: usd)
         }
@@ -63,11 +63,19 @@ enum PreviewRenderer {
         try save(NSBitmapImageRep(cgImage: image), name: trayName, to: directory)
     }
 
-    private static func spend(_ provider: Provider, today: Double, week: Double) -> UsageSummary {
-        UsageSummary(provider: provider, today: TokenCounts(input: 9800, output: 2100, cacheRead: 4000, cacheWrite: 0),
-                     todayUSD: today, todayUnpricedTokens: 0,
-                     week: TokenCounts(input: 30000, output: 9100, cacheRead: 8000, cacheWrite: 0),
-                     weekUSD: week, unpricedTokens: 0)
+    private static func spend(_ provider: Provider, today: Double, week: Double, now: Date) -> UsageSummary {
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: now)
+        let daily = [0.1, 0.25, 0, 0, 0.45, 0.2, 0].enumerated().map { index, fraction in
+            let day = calendar.date(byAdding: .day, value: index - 6, to: startOfToday) ?? startOfToday
+            let usd: Double? = index == 3 ? nil : index == 6 ? today : fraction * (week - today)
+            let counts = index == 3 ? 3500 : index == 6 ? 15_900 : Int(fraction * 27_700)
+            return DailySpend(day: day, usd: usd, tokens: counts)
+        }
+        return UsageSummary(provider: provider, today: TokenCounts(input: 9800, output: 2100, cacheRead: 4000, cacheWrite: 0),
+                            todayUSD: today, todayUnpricedTokens: 0,
+                            week: TokenCounts(input: 30000, output: 9100, cacheRead: 8000, cacheWrite: 0),
+                            weekUSD: week, unpricedTokens: 3500, daily: daily)
     }
 
     private static func save(_ bitmap: NSBitmapImageRep, name: String, to directory: URL) throws {

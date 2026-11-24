@@ -50,6 +50,26 @@ struct UsageScannerTests {
         }
     }
 
+    @Test func dailySpendFillsSevenDaysAndKeepsUnknownCostNil() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let first = try #require(parseISO8601("2026-11-18T00:00:00Z"))
+        let known = TokenCounts(input: 50, output: 0, cacheRead: 0, cacheWrite: 0)
+        let unknown = TokenCounts(input: 100, output: 0, cacheRead: 0, cacheWrite: 0)
+        let models = [first - 86_400: ["claude-opus-5-5": known],
+                      first: ["claude-opus-5-5": known],
+                      first + 5 * 86_400: ["unknown": unknown],
+                      first + 6 * 86_400: ["claude-opus-5-5": known, "unknown": unknown]]
+        let pricing = try Pricing(ratesFile: usageFixtures.appendingPathComponent("rates.json"))
+        let week = DailySpend.week(models, starting: first, calendar: calendar, pricing: pricing)
+        #expect(week.map(\.day) == (0..<7).map { first + Double($0) * 86_400 })
+        #expect(week.map(\.tokens) == [50, 0, 0, 0, 0, 100, 150])
+        #expect(week.first?.usd == pricing.cost(model: "claude-opus-5-5", tokens: known))
+        #expect(week[1].usd == 0)
+        #expect(week[5].usd == nil)
+        #expect(week[6].usd == nil)
+    }
+
     @Test func geminiKeepsLastRecordAcrossScans() throws {
         try withTemporaryDirectory { folder in
             let chats = folder.appendingPathComponent("gemini/project/chats")
