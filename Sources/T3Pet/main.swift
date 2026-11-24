@@ -29,6 +29,15 @@ if CommandLine.arguments.contains("--dump-state") {
         print("Usage scan failed: \(error.localizedDescription)")
         exit(EXIT_FAILURE)
     }
+} else if CommandLine.arguments.contains("--dump-limits") {
+    let now = Date.now
+    let sessions = home.appendingPathComponent(".codex/sessions")
+    printLimits("Codex", CodexLimits.latest(sessionsRoot: sessions, now: now))
+    if CommandLine.arguments.contains("--no-claude") {
+        print("Claude: skipped (--no-claude)")
+    } else {
+        printLimits("Claude", await ClaudeLimits().fetch(now: now))
+    }
 } else {
     NSApplication.shared.run()
 }
@@ -36,4 +45,18 @@ if CommandLine.arguments.contains("--dump-state") {
 func formatUsage(_ counts: TokenCounts, usd: Double?) -> String {
     let cost = usd.map { String(format: "$%.2f", $0) } ?? "—"
     return "input \(counts.input), output \(counts.output), cache read \(counts.cacheRead), cache write \(counts.cacheWrite); \(cost)"
+}
+
+func printLimits(_ provider: String, _ status: LimitStatus) {
+    switch status {
+    case let .noData(reason):
+        print("\(provider): no data (\(reason))")
+    case let .ok(windows, asOf):
+        print("\(provider) as of \(asOf.ISO8601Format())")
+        for window in windows {
+            let percent = String(format: "%.1f%%", window.usedPercent)
+            let reset = window.resetsAt?.ISO8601Format() ?? "—"
+            print("  \(window.name): \(percent) used; resets \(reset)")
+        }
+    }
 }
