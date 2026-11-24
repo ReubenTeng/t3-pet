@@ -1,0 +1,41 @@
+import AppKit
+
+@MainActor
+enum Settings {
+    enum PetSize: String, CaseIterable {
+        case small, medium, large
+
+        var scale: CGFloat {
+            switch self {
+            case .small: 1
+            case .medium: 1.5
+            case .large: 2
+            }
+        }
+    }
+
+    static var petID: String {
+        get { UserDefaults.standard.string(forKey: "petId") ?? "byte" }
+        set { UserDefaults.standard.set(newValue, forKey: "petId") }
+    }
+
+    static var petSize: PetSize {
+        get { PetSize(rawValue: UserDefaults.standard.string(forKey: "petSize") ?? "") ?? .small }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "petSize") }
+    }
+
+    static var hidden: Bool {
+        get { UserDefaults.standard.bool(forKey: "petHidden") }
+        set { UserDefaults.standard.set(newValue, forKey: "petHidden") }
+    }
+
+    static var notifyNeedsInput: Bool {
+        get { UserDefaults.standard.bool(forKey: "notifyNeedsInput") }
+        set { UserDefaults.standard.set(newValue, forKey: "notifyNeedsInput") }
+    }
+
+    static var origin: CGPoint? {
+        get { UserDefaults.standard.string(forKey: "petOrigin").map(NSPointFromString) }
+        set { UserDefaults.standard.set(newValue.map(NSStringFromPoint), forKey: "petOrigin") }
+    }
+}

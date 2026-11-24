@@ -2,15 +2,26 @@ import AppKit
 import T3PetCore
 
 let home = FileManager.default.homeDirectoryForCurrentUser
+let args = CommandLine.arguments
+let noClaude = args.contains("--no-claude") || ProcessInfo.processInfo.environment["T3PET_NO_CLAUDE"] == "1"
+let fixture: URL?
+if let index = args.firstIndex(of: "--state-db") {
+    guard args.indices.contains(index + 1), !args[index + 1].hasPrefix("--") else {
+        print("--state-db needs a database path")
+        exit(EXIT_FAILURE)
+    }
+    fixture = URL(fileURLWithPath: args[index + 1]).standardizedFileURL
+} else {
+    fixture = nil
+}
+let paths = AppPaths(home: home, fixture: fixture)
 
-if CommandLine.arguments.contains("--dump-state") {
-    let stateReader = T3StateSource(userDataDir: home.appendingPathComponent(".t3/userdata"), processIDs: {
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.t3tools.t3code").map(\.processIdentifier)
-    })
+if args.contains("--dump-state") {
+    let stateReader = paths.stateSource()
     let snapshot = stateReader.read(now: .now)
     print("Source: \(snapshot.source); pet: \(snapshot.petState); needs input: \(snapshot.needsInputCount)")
     for thread in snapshot.threads {
-        print("\(thread.state)\t\(thread.title)")
+        print("\(thread.state)\t\(thread.id)\t\(thread.title)")
     }
 } else if CommandLine.arguments.contains("--dump-usage") {
     do {
@@ -33,13 +44,17 @@ if CommandLine.arguments.contains("--dump-state") {
     let now = Date.now
     let sessions = home.appendingPathComponent(".codex/sessions")
     printLimits("Codex", CodexLimits.latest(sessionsRoot: sessions, now: now))
-    if CommandLine.arguments.contains("--no-claude") {
-        print("Claude: skipped (--no-claude)")
+    if noClaude {
+        print("Claude: skipped")
     } else {
         printLimits("Claude", await ClaudeLimits().fetch(now: now))
     }
 } else {
-    NSApplication.shared.run()
+    let app = NSApplication.shared
+    let controller = AppController(paths: paths, noClaude: noClaude)
+    app.setActivationPolicy(.accessory)
+    app.delegate = controller
+    withExtendedLifetime(controller) { app.run() }
 }
 
 func formatUsage(_ counts: TokenCounts, usd: Double?, unpricedTokens: Int) -> String {

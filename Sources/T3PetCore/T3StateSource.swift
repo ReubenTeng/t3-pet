@@ -3,7 +3,7 @@ import Foundation
 import SQLite3
 
 public final class T3StateSource {
-    private let userDataDir: URL
+    private let database: URL
     private let isProcessAlive: (Int32) -> Bool
     private let processIDs: () -> [Int32]
     private var schemaChecked = false
@@ -37,10 +37,11 @@ public final class T3StateSource {
         """
 
     public init(
-        userDataDir: URL, isProcessAlive: @escaping (Int32) -> Bool = { kill($0, 0) == 0 || errno == EPERM },
+        userDataDir: URL, database: URL? = nil,
+        isProcessAlive: @escaping (Int32) -> Bool = { kill($0, 0) == 0 || errno == EPERM },
         processIDs: @escaping () -> [Int32]
     ) {
-        self.userDataDir = userDataDir
+        self.database = database ?? userDataDir.appendingPathComponent("statev2.sqlite")
         self.isProcessAlive = isProcessAlive
         self.processIDs = processIDs
     }
@@ -48,7 +49,7 @@ public final class T3StateSource {
     public func read(now: Date) -> PetSnapshot {
         let running = processIDs().contains { pid in pid > 0 && isProcessAlive(pid) }
         let status: SourceStatus = running ? .ok : .t3NotRunning
-        let path = userDataDir.appendingPathComponent("statev2.sqlite").path
+        let path = database.path
         if running == false, FileManager.default.fileExists(atPath: path + "-shm") == false {
             schemaChecked = false
             return remember(StateRules.snapshot(rows: [], now: now, source: status))
