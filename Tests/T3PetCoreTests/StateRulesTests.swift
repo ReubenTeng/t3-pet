@@ -69,6 +69,22 @@ struct StateRulesTests {
         #expect(threads.first?.fromSubagent == true)
     }
 
+    @Test func finishedSubagentDoesNotHideRunningParent() {
+        let rows = [row("root", status: .running),
+                    row("done", status: .completed, completedAt: now, root: "root"),
+                    row("failed", status: .failed, completedAt: now, root: "root")]
+        let thread = StateRules.summarize(rows, now: now, t3Running: true).first
+        #expect(thread?.state == .running)
+        #expect(thread?.fromSubagent == false)
+    }
+
+    @Test func runningSubagentMakesIdleParentRunning() {
+        let rows = [row("root"), row("child", status: .running, root: "root")]
+        let thread = StateRules.summarize(rows, now: now, t3Running: true).first
+        #expect(thread?.state == .running)
+        #expect(thread?.fromSubagent == true)
+    }
+
     @Test func aggregatePriority() {
         let rows = [row("running", status: .running), row("ready", status: .completed, completedAt: now),
                     row("blocked", status: .failed, completedAt: now)]

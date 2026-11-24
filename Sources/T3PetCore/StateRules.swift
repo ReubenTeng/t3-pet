@@ -23,7 +23,12 @@ public enum StateRules {
         var childStates: [String: ThreadState] = [:]
         for row in visible where row.isSubagent {
             guard let root = row.rootThreadId else { continue }
-            childStates[root] = max(childStates[root] ?? .idle, state(of: row, now: now, t3Running: t3Running).0)
+            // A subagent's result goes to its parent agent, not to the user. Only states
+            // that are live for the user (needs input, running) roll up; ready and blocked
+            // would otherwise stick for ever, because users do not visit subagent threads.
+            let childState = state(of: row, now: now, t3Running: t3Running).0
+            guard childState == .needsInput || childState == .running else { continue }
+            childStates[root] = max(childStates[root] ?? .idle, childState)
         }
         return visible.filter { !$0.isSubagent }.map { row in
             let (ownState, stale) = state(of: row, now: now, t3Running: t3Running)

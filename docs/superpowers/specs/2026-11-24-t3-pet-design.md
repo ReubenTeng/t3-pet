@@ -73,7 +73,7 @@ Per-thread state (highest wins):
 
 Exclude archived, deleted, and snoozed (`snoozedUntil` in the future) threads.
 
-Subagent threads (decided by Claude, to prevent a false "all clear"): a subagent's state rolls up to its root parent thread (`lineage.rootThreadId`). The parent row takes the highest state of itself and its subagents, and the row shows "(subagent)" when the state comes from a child. Subagents do not get their own tray rows.
+Subagent threads (decided by Claude, to prevent a false "all clear"): a subagent's **needs input** and **running** states roll up to its root parent thread (`lineage.rootThreadId`). The parent row takes the higher of its own state and those, and shows "(subagent)" when the state comes from a child. A subagent's **ready** and **blocked** states do not roll up: its result goes to the parent agent, and users do not visit subagent threads, so these states would stay for ever. Subagents do not get their own tray rows.
 
 T3 not running (decided by Claude): detect it with `~/.t3/userdata/server-runtime.json` (`pid`) and a `kill(pid, 0)` check. When T3 is not running, the pet shows a **Sleeping** state (idle animation with a "zzz" overlay, or the pet's `sleeping` clip) and the tray says "T3 Code is not running". This is a normal state, not Source error. If the read-only open fails because the WAL/`-shm` files are gone, retry with a plain read-only open, and treat it as Sleeping when T3 is not running.
 
