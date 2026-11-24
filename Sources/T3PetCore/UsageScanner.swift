@@ -14,6 +14,8 @@ public struct TokenCounts: Codable, Equatable, Sendable {
 
     static let zero = TokenCounts(input: 0, output: 0, cacheRead: 0, cacheWrite: 0)
 
+    public var total: Int { Self.add(Self.add(input, output), Self.add(cacheRead, cacheWrite)) }
+
     static func += (lhs: inout TokenCounts, rhs: TokenCounts) {
         lhs.input = add(lhs.input, rhs.input)
         lhs.output = add(lhs.output, rhs.output)
@@ -21,7 +23,7 @@ public struct TokenCounts: Codable, Equatable, Sendable {
         lhs.cacheWrite = add(lhs.cacheWrite, rhs.cacheWrite)
     }
 
-    private static func add(_ lhs: Int, _ rhs: Int) -> Int {
+    fileprivate static func add(_ lhs: Int, _ rhs: Int) -> Int {
         let (sum, overflow) = lhs.addingReportingOverflow(rhs)
         return overflow ? Int.max : sum
     }
@@ -31,8 +33,10 @@ public struct UsageSummary: Equatable, Sendable {
     public let provider: Provider
     public let today: TokenCounts
     public let todayUSD: Double?
+    public let todayUnpricedTokens: Int
     public let week: TokenCounts
     public let weekUSD: Double?
+    public let unpricedTokens: Int
 }
 
 public final class UsageScanner {
@@ -50,6 +54,7 @@ public final class UsageScanner {
     }
 
     private struct Cache: Codable {
+        let version: Int
         let calendar: String
         var files: [String: FileUsage] = [:]
     }
@@ -81,8 +86,8 @@ public final class UsageScanner {
         let stamp = "\(calendar.identifier):\(calendar.timeZone.identifier)"
         let data = try? Data(contentsOf: cacheFile)
         let stored = data.flatMap { try? JSONDecoder().decode(Cache.self, from: $0) }
-        let previous = stored?.calendar == stamp ? stored?.files ?? [:] : [:]
-        var cache = Cache(calendar: stamp)
+        var cache = Cache(version: 2, calendar: stamp)
+        let previous = stored?.version == cache.version && stored?.calendar == stamp ? stored?.files ?? [:] : [:]
         for provider in Provider.allCases {
             let root = provider == .claude ? claudeRoot : codexRoot
             for file in recentJSONLFiles(in: root, now: now) {
@@ -120,6 +125,7 @@ public final class UsageScanner {
             case .claude:
                 guard line.range(of: Self.assistantMarker) != nil,
                       let record = try? decoder.decode(ClaudeRecord.self, from: line), record.type == "assistant",
+                      record.message.model != "<synthetic>",
                       let timestamp = parseISO8601(record.timestamp), let usage = record.message.usage else { continue }
                 let day = calendar.startOfDay(for: timestamp)
                 guard keepFrom <= day else { continue }
@@ -157,24 +163,26 @@ public final class UsageScanner {
                 }
             }
         }
-        let (todayCounts, todayUSD) = totals(todayByModel)
-        let (weekCounts, weekUSD) = totals(weekByModel)
-        return UsageSummary(provider: provider, today: todayCounts, todayUSD: todayUSD, week: weekCounts, weekUSD: weekUSD)
+        let (todayCounts, todayUSD, todayUnpriced) = totals(todayByModel)
+        let (weekCounts, weekUSD, weekUnpriced) = totals(weekByModel)
+        return UsageSummary(provider: provider, today: todayCounts, todayUSD: todayUSD, todayUnpricedTokens: todayUnpriced,
+                            week: weekCounts, weekUSD: weekUSD, unpricedTokens: weekUnpriced)
     }
 
-    private func totals(_ models: [String: TokenCounts]) -> (TokenCounts, Double?) {
+    private func totals(_ models: [String: TokenCounts]) -> (TokenCounts, Double?, Int) {
         var counts = TokenCounts.zero
-        var cost: Double? = 0
+        var cost: Double?
+        var unpricedTokens = 0
         for model in models.keys.sorted() {
             guard let modelCounts = models[model] else { continue }
             counts += modelCounts
-            if let sum = cost, let price = pricing.cost(model: model, tokens: modelCounts) {
-                cost = sum + price
+            if let price = pricing.cost(model: model, tokens: modelCounts) {
+                cost = (cost ?? 0) + price
             } else {
-                cost = nil
+                unpricedTokens = TokenCounts.add(unpricedTokens, modelCounts.total)
             }
         }
-        return (counts, cost)
+        return (counts, unpricedTokens == 0 ? cost ?? 0 : cost, unpricedTokens)
     }
 }
 

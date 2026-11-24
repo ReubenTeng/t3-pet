@@ -92,6 +92,25 @@ struct UsageScannerTests {
             let result = try #require(reader.scan(now: now + 2).first { $0.provider == .claude })
             #expect(result.today.input == 9)
             #expect(result.todayUSD == nil && result.weekUSD == nil)
+            #expect(result.todayUnpricedTokens == 9 && result.unpricedTokens == 9)
+        }
+    }
+
+    @Test func keepsKnownPricesAndSkipsSyntheticMessages() throws {
+        try withTemporaryDirectory { folder in
+            let file = try copyFixture("claude/proj/a.jsonl", to: folder)
+            let text = assistant("2026-11-24T06:00:00Z", id: "real", tokens: 100, model: "<synthetic>")
+                + assistant("2026-11-24T06:00:00Z", id: "real", tokens: 10)
+                + assistant("2026-11-24T06:01:00Z", id: "today-unknown", tokens: 7, model: "unknown")
+                + assistant("2026-11-23T06:01:00Z", id: "week-unknown", tokens: 9, model: "unknown")
+            try Data(text.utf8).write(to: file)
+            try setMtime(file, to: now)
+            let summary = try #require(scanner(folder).scan(now: now).first { $0.provider == .claude })
+            let rates = try Pricing(ratesFile: usageFixtures.appendingPathComponent("rates.json"))
+            let expected = try #require(rates.cost(model: "claude-opus-5-5", tokens: TokenCounts(input: 10, output: 0, cacheRead: 0, cacheWrite: 0)))
+            #expect(summary.today.input == 17 && summary.week.input == 26)
+            #expect(summary.todayUSD == expected && summary.weekUSD == expected)
+            #expect(summary.todayUnpricedTokens == 7 && summary.unpricedTokens == 16)
         }
     }
 }

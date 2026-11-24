@@ -21,8 +21,8 @@ if CommandLine.arguments.contains("--dump-state") {
                                    codexRoot: home.appendingPathComponent(".codex/sessions"),
                                    cacheFile: cache, pricing: try Pricing(ratesFile: rates))
         for summary in try scanner.scan(now: start) {
-            print("\(summary.provider.rawValue) today: \(formatUsage(summary.today, usd: summary.todayUSD))")
-            print("\(summary.provider.rawValue) 7d: \(formatUsage(summary.week, usd: summary.weekUSD))")
+            print("\(summary.provider.rawValue) today: \(formatUsage(summary.today, usd: summary.todayUSD, unpricedTokens: summary.todayUnpricedTokens))")
+            print("\(summary.provider.rawValue) 7d: \(formatUsage(summary.week, usd: summary.weekUSD, unpricedTokens: summary.unpricedTokens))")
         }
         print(String(format: "Scan time: %.3f s", Date.now.timeIntervalSince(start)))
     } catch {
@@ -42,9 +42,10 @@ if CommandLine.arguments.contains("--dump-state") {
     NSApplication.shared.run()
 }
 
-func formatUsage(_ counts: TokenCounts, usd: Double?) -> String {
+func formatUsage(_ counts: TokenCounts, usd: Double?, unpricedTokens: Int) -> String {
     let cost = usd.map { String(format: "$%.2f", $0) } ?? "—"
-    return "input \(counts.input), output \(counts.output), cache read \(counts.cacheRead), cache write \(counts.cacheWrite); \(cost)"
+    let unpriced = unpricedTokens > 0 ? " (\(unpricedTokens) unpriced tokens)" : ""
+    return "input \(counts.input), output \(counts.output), cache read \(counts.cacheRead), cache write \(counts.cacheWrite); \(cost)\(unpriced)"
 }
 
 func printLimits(_ provider: String, _ status: LimitStatus) {
