@@ -3,13 +3,32 @@ import Foundation
 import SQLite3
 
 public final class T3StateSource {
+    private struct FileStamp: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let seconds: Int
+        let nanoseconds: Int
+
+        init?(_ path: String) {
+            var info = stat()
+            guard stat(path, &info) == 0 else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            seconds = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+        }
+    }
+
     private let database: URL
     private let isProcessAlive: (Int32) -> Bool
     private let processIDs: () -> [Int32]
     private var schemaChecked = false
     private var lastGood: PetSnapshot?
     private var busyCount = 0
-    var queryHook: (() throws -> Void)?
+    private var cached: (db: FileStamp, wal: FileStamp?, readAt: Date, expiresAt: Date)?
+    var queryHook: (() throws -> Void)? { didSet { cached = nil } }
 
     static let requiredColumns: [String: Set<String>] = [
         "orchestration_v2_projection_threads": ["thread_id", "project_id", "title", "archived_at", "deleted_at", "updated_at", "payload_json"],
@@ -52,13 +71,34 @@ public final class T3StateSource {
         let path = database.path
         if running == false, FileManager.default.fileExists(atPath: path + "-shm") == false {
             schemaChecked = false
+            cached = nil
             return remember(StateRules.snapshot(rows: [], now: now, source: status))
         }
+        let dbStamp = FileStamp(path)
+        let walStamp = FileStamp(path + "-wal")
+        if let cached, let lastGood, lastGood.source == status, cached.db == dbStamp, cached.wal == walStamp,
+           cached.readAt <= now, now < cached.expiresAt {
+            return lastGood
+        }
+        if cached?.db.inode != dbStamp?.inode || cached?.db.device != dbStamp?.device { schemaChecked = false }
+        cached = nil
         do {
             try queryHook?()
             let db = try SQLiteDatabase(readOnlyPath: path)
             try checkSchema(db)
             let rows = try readRows(db)
+            if let dbStamp {
+                var expiresAt = Date.distantFuture
+                for row in rows {
+                    if let snooze = row.snoozedUntil, snooze > now { expiresAt = min(expiresAt, snooze) }
+                    if running, row.latestRunStatus?.isActive == true {
+                        let staleAt = row.updatedAt + StateRules.staleInterval
+                        if staleAt > now { expiresAt = min(expiresAt, staleAt) }
+                        else if staleAt == now { expiresAt = now }
+                    }
+                }
+                cached = (dbStamp, walStamp, now, expiresAt)
+            }
             return remember(StateRules.snapshot(rows: rows, now: now, source: status))
         } catch SQLiteError.busy {
             schemaChecked = false

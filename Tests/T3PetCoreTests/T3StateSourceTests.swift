@@ -149,4 +149,30 @@ struct T3StateSourceTests {
             #expect(source.read(now: now + 5) == good)
         }
     }
+
+    @Test func unchangedFilesSkipQueryUntilTimeOrWALChanges() throws {
+        let sql = thread("A") + run("A", 1, "running") + """
+        UPDATE orchestration_v2_projection_threads SET payload_json = '{"snoozedUntil":"2026-11-24T10:01:00Z"}';
+        """
+        try withFixture(sql: sql) { folder in
+            let source = source(folder, alive: { _ in true })
+            var queries = 0
+            source.queryHook = { queries += 1 }
+            let start = try #require(parseISO8601(date))
+            #expect(source.read(now: start).threads.isEmpty)
+            #expect(source.read(now: start + 1).threads.isEmpty)
+            #expect(queries == 1)
+            #expect(source.read(now: start + 60).petState == .running)
+            #expect(source.read(now: start + StateRules.staleInterval + 1).threads.first?.isStale == true)
+            #expect(queries == 3)
+
+            var writer: OpaquePointer?
+            defer { sqlite3_close(writer) }
+            try #require(sqlite3_open(folder.appendingPathComponent("statev2.sqlite").path, &writer) == SQLITE_OK)
+            let update = "UPDATE orchestration_v2_projection_runs SET status = 'waiting';"
+            try #require(sqlite3_exec(writer, update, nil, nil, nil) == SQLITE_OK)
+            #expect(source.read(now: start + StateRules.staleInterval + 2).petState == .needsInput)
+            #expect(queries == 4)
+        }
+    }
 }

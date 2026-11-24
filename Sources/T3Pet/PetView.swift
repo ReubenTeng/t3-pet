@@ -61,7 +61,7 @@ final class PetView: NSView {
         }
         self.needsInputCount = needsInputCount
         warningStart = warning ? warningStart ?? ProcessInfo.processInfo.systemUptime : nil
-        refresh()
+        refresh(redraw: true)
     }
 
     func setRunning(_ value: Bool) {
@@ -71,10 +71,10 @@ final class PetView: NSView {
 
     func updateMotion() {
         reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        refresh()
+        refresh(redraw: true)
     }
 
-    private func refresh() {
+    private func refresh(redraw: Bool = false) {
         timer?.invalidate()
         timer = nil
         guard running, let pet else { return }
@@ -108,9 +108,12 @@ final class PetView: NSView {
         let (_, spec) = pet.clip(for: key)
         let looping = key != .enter && spec.loop
         let index = reduceMotion ? 0 : AnimationClock.frameIndex(elapsed: clipElapsed, fps: spec.fps, count: frames.count, loop: looping)
-        currentFrame = frames.isEmpty ? nil : frames[index]
-        needsDisplay = true
-        onFrame?()
+        let frame = frames.isEmpty ? nil : frames[index]
+        if redraw || currentFrame?.image !== frame?.image {
+            currentFrame = frame
+            needsDisplay = true
+            onFrame?()
+        }
         guard !reduceMotion else { return }
         if frames.count > 1 && (looping || index < frames.count - 1) {
             next = min(next, (floor(clipElapsed * spec.fps) + 1) / spec.fps - clipElapsed)
