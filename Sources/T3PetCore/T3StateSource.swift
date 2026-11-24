@@ -3,6 +3,8 @@ import Foundation
 import SQLite3
 
 public final class T3StateSource {
+    private struct Runtime: Decodable { let pid: Int32 }
+
     private struct FileStamp: Equatable {
         let device: dev_t
         let inode: ino_t
@@ -22,6 +24,7 @@ public final class T3StateSource {
     }
 
     private let database: URL
+    private let runtimeFile: URL
     private let isProcessAlive: (Int32) -> Bool
     private let processIDs: () -> [Int32]
     private var schemaChecked = false
@@ -61,12 +64,25 @@ public final class T3StateSource {
         processIDs: @escaping () -> [Int32]
     ) {
         self.database = database ?? userDataDir.appendingPathComponent("statev2.sqlite")
+        runtimeFile = userDataDir.appendingPathComponent("server-runtime.json")
         self.isProcessAlive = isProcessAlive
         self.processIDs = processIDs
     }
 
+    private func t3IsRunning() -> Bool {
+        do {
+            let data = try Data(contentsOf: runtimeFile)
+            let runtime = try JSONDecoder().decode(Runtime.self, from: data)
+            return runtime.pid > 0 && isProcessAlive(runtime.pid)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return processIDs().contains { $0 > 0 && isProcessAlive($0) }
+        } catch {
+            return false
+        }
+    }
+
     public func read(now: Date) -> PetSnapshot {
-        let running = processIDs().contains { pid in pid > 0 && isProcessAlive(pid) }
+        let running = t3IsRunning()
         let status: SourceStatus = running ? .ok : .t3NotRunning
         let path = database.path
         if running == false, FileManager.default.fileExists(atPath: path + "-shm") == false {
@@ -100,14 +116,14 @@ public final class T3StateSource {
                 cached = (dbStamp, walStamp, now, expiresAt)
             }
             return remember(StateRules.snapshot(rows: rows, now: now, source: status))
-        } catch SQLiteError.busy {
+        } catch let error as SQLiteError where !running && error.cannotOpen {
+            schemaChecked = false
+            return remember(StateRules.snapshot(rows: [], now: now, source: status))
+        } catch let error as SQLiteError where error.isTransient {
             schemaChecked = false
             busyCount += 1
             if busyCount < 3, let lastGood { return lastGood }
             return StateRules.snapshot(rows: [], now: now, source: .error(SQLiteError.busy.description))
-        } catch SQLiteError.open(let code, _) where !running && code == SQLITE_CANTOPEN {
-            schemaChecked = false
-            return remember(StateRules.snapshot(rows: [], now: now, source: status))
         } catch {
             return fail(String(describing: error), now: now)
         }
@@ -133,7 +149,7 @@ public final class T3StateSource {
             let missing = try required.subtracting(db.tableColumns(table))
             if missing.isEmpty { continue }
             let names = missing.sorted().joined(separator: ", ")
-            throw SQLiteError.prepare("Missing columns in \(table): \(names)")
+            throw SQLiteError.invalid("Missing columns in \(table): \(names)")
         }
         schemaChecked = true
     }
@@ -152,7 +168,7 @@ public final class T3StateSource {
                                   updatedAt: updatedAt, latestRunStatus: row.text(9).flatMap(RunStatus.init(rawValue:)),
                                   latestRunCompletedAt: parseISO8601(row.text(10)), hasPendingRequest: row.int(11) != 0))
         }
-        if invalidRow { throw SQLiteError.prepare("Invalid T3 thread data") }
+        if invalidRow { throw SQLiteError.invalid("Invalid T3 thread data") }
         return rows
     }
 }

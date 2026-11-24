@@ -2,11 +2,23 @@ import Foundation
 import SQLite3
 
 enum SQLiteError: Error, CustomStringConvertible {
-    case open(Int32, String), busy, prepare(String), step(Int32, String)
+    case open(Int32, String), busy, prepare(Int32, String), step(Int32, String), invalid(String)
+
+    var cannotOpen: Bool {
+        switch self {
+        case let .open(code, _), let .prepare(code, _): (code & 0xff) == SQLITE_CANTOPEN
+        default: false
+        }
+    }
+
+    var isTransient: Bool {
+        if case .busy = self { return true }
+        return cannotOpen
+    }
 
     var description: String {
         switch self {
-        case let .open(_, message), let .prepare(message), let .step(_, message): message
+        case let .open(_, message), let .prepare(_, message), let .step(_, message), let .invalid(message): message
         case .busy: "T3 database is busy"
         }
     }
@@ -45,13 +57,13 @@ final class SQLiteDatabase {
         var handle: OpaquePointer?
         let prepared = sqlite3_prepare_v2(connection, sql, -1, &handle, nil)
         guard prepared == SQLITE_OK, let handle else {
-            throw Self.isBusy(prepared) ? SQLiteError.busy : SQLiteError.prepare(errorMessage)
+            throw Self.isBusy(prepared) ? SQLiteError.busy : SQLiteError.prepare(prepared, errorMessage)
         }
         defer { sqlite3_finalize(handle) }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         for (index, value) in params.enumerated() {
             let result = sqlite3_bind_text(handle, Int32(index + 1), value, -1, transient)
-            guard result == SQLITE_OK else { throw SQLiteError.prepare(errorMessage) }
+            guard result == SQLITE_OK else { throw SQLiteError.prepare(result, errorMessage) }
         }
         while true {
             let result = sqlite3_step(handle)

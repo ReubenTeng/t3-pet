@@ -10,12 +10,14 @@ public struct TrayModel {
 
     public static func build(_ snapshot: PetSnapshot, runningLimit: Int = 5) -> TrayModel {
         let groups = Dictionary(grouping: snapshot.threads, by: \.state)
+        let stale = (groups[.idle] ?? []).filter(\.isStale).sorted { $0.updatedAt > $1.updatedAt }
         let order: [ThreadState] = [.needsInput, .blocked, .ready, .running]
         return TrayModel(sections: order.compactMap { state in
-            guard let group = groups[state] else { return nil }
-            let rows = group.sorted { $0.updatedAt > $1.updatedAt }
+            let rows = (groups[state] ?? []).sorted { $0.updatedAt > $1.updatedAt }
+            guard !rows.isEmpty || (state == .running && !stale.isEmpty) else { return nil }
             let visible = state == .running ? Array(rows.prefix(max(0, runningLimit))) : rows
-            return TraySection(state: state, rows: visible, hiddenCount: rows.count - visible.count)
+            return TraySection(state: state, rows: state == .running ? visible + stale : visible,
+                               hiddenCount: rows.count - visible.count)
         })
     }
 }

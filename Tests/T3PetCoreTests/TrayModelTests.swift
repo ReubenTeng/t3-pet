@@ -3,9 +3,9 @@ import Testing
 @testable import T3PetCore
 
 struct TrayModelTests {
-    private func row(_ index: Int, _ state: ThreadState, title: String = "Example") -> ThreadSummary {
+    private func row(_ index: Int, _ state: ThreadState, title: String = "Example", stale: Bool = false) -> ThreadSummary {
         ThreadSummary(id: String(index), title: title, projectName: nil, state: state,
-                      fromSubagent: false, isStale: false, updatedAt: Date(timeIntervalSince1970: Double(index)))
+                      fromSubagent: false, isStale: stale, updatedAt: Date(timeIntervalSince1970: Double(index)))
     }
 
     private func snapshot(_ rows: [ThreadSummary]) -> PetSnapshot {
@@ -26,6 +26,17 @@ struct TrayModelTests {
 
     @Test func emptySnapshotHasNoSections() {
         #expect(TrayModel.build(snapshot([])).sections.isEmpty)
+    }
+
+    @Test func staleThreadsFollowVisibleRunningThreadsWithoutConsumingTheirLimit() throws {
+        let stale = row(9, .idle, stale: true)
+        let section = try #require(TrayModel.build(snapshot([row(1, .running), row(2, .running), stale]), runningLimit: 1).sections.first)
+        #expect(section.state == .running)
+        #expect(section.rows.map(\.id) == ["2", "9"])
+        #expect(section.hiddenCount == 1)
+        let idle = snapshot([stale])
+        #expect(idle.petState == .idle)
+        #expect(TrayModel.build(idle).sections.first?.rows.map(\.id) == ["9"])
     }
 
     @Test func preservesLongEmojiTitle() throws {

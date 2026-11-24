@@ -14,7 +14,7 @@ struct T3StateSourceTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         if runtime {
-            try Data(#"{"pid":123}"#.utf8).write(to: folder.appendingPathComponent("runtime-fixture.json"))
+            try Data(#"{"pid":123}"#.utf8).write(to: folder.appendingPathComponent("server-runtime.json"))
         }
         if database {
             let schema = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -33,13 +33,7 @@ struct T3StateSourceTests {
     }
 
     private func source(_ folder: URL, alive: @escaping (Int32) -> Bool) -> T3StateSource {
-        T3StateSource(userDataDir: folder, isProcessAlive: alive, processIDs: {
-            struct Runtime: Decodable { let pid: Int32 }
-            let url = folder.appendingPathComponent("runtime-fixture.json")
-            guard let data = try? Data(contentsOf: url),
-                  let runtime = try? JSONDecoder().decode(Runtime.self, from: data) else { return [] }
-            return [runtime.pid]
-        })
+        T3StateSource(userDataDir: folder, isProcessAlive: alive, processIDs: { [] })
     }
 
     private func thread(_ id: String, archived: Bool = false) -> String {
@@ -106,6 +100,35 @@ struct T3StateSourceTests {
     @Test func deadPidIsNotRunning() throws {
         try withFixture { folder in
             #expect(source(folder, alive: { _ in false }).read(now: now).source == .t3NotRunning)
+        }
+    }
+
+    @Test func fallsBackOnlyWhenRuntimeFileIsMissing() throws {
+        try withFixture(runtime: false) { folder in
+            let source = T3StateSource(userDataDir: folder, isProcessAlive: { $0 == 456 }, processIDs: { [456] })
+            let file = folder.appendingPathComponent("server-runtime.json")
+            #expect(source.read(now: now).source == .ok)
+            try Data(#"{"pid":123}"#.utf8).write(to: file)
+            #expect(source.read(now: now).source == .t3NotRunning)
+            try Data("not JSON".utf8).write(to: file)
+            #expect(source.read(now: now).source == .t3NotRunning)
+        }
+    }
+
+    @Test func unavailableDatabaseWhileRunningUsesBusyGracePeriod() throws {
+        try withFixture(sql: thread("A") + run("A", 1, "running")) { folder in
+            let source = source(folder, alive: { _ in true })
+            let good = source.read(now: now)
+            #expect(good.petState == .running)
+            source.queryHook = { throw SQLiteError.open(SQLITE_CANTOPEN, "Cannot open") }
+            #expect(source.read(now: now + 1) == good)
+            source.queryHook = { throw SQLiteError.prepare(SQLITE_CANTOPEN, "Cannot prepare") }
+            #expect(source.read(now: now + 2) == good)
+            #expect(source.read(now: now + 3).source == .error(SQLiteError.busy.description))
+
+            let stopped = self.source(folder, alive: { _ in false })
+            stopped.queryHook = { throw SQLiteError.prepare(SQLITE_CANTOPEN, "Cannot prepare") }
+            #expect(stopped.read(now: now).source == .t3NotRunning)
         }
     }
 
