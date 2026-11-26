@@ -1,0 +1,130 @@
+import Foundation
+import Testing
+@testable import T3PetCore
+
+struct WanderPlannerTests {
+    private struct SeededRandom: RandomNumberGenerator {
+        var seed: UInt64
+
+        mutating func next() -> UInt64 {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+            return seed
+        }
+    }
+
+    private let screen = CGRect(x: -2000, y: 120, width: 1600, height: 900)
+    private let size = CGSize(width: 96, height: 84)
+    private let origin = CGPoint(x: -1232, y: 568)
+    private let distantPointer = CGPoint(x: 900, y: 600)
+
+    @Test func targetsStayInsideVisibleFrameAndAwayFromPointer() throws {
+        let pointer = CGPoint(x: -1010, y: 600)
+        var random = SeededRandom(seed: 15)
+        for _ in 0..<100 {
+            let target = try #require(WanderPlanner.nextTarget(from: origin, screen: screen, petSize: size,
+                                                               pointer: pointer, frontWindows: [], using: &random))
+            let rect = CGRect(origin: target, size: size)
+            #expect(screen.insetBy(dx: 8, dy: 8).contains(rect))
+            let closest = CGPoint(x: min(rect.maxX, max(rect.minX, pointer.x)),
+                                  y: min(rect.maxY, max(rect.minY, pointer.y)))
+            #expect(hypot(pointer.x - closest.x, pointer.y - closest.y) > 120)
+            #expect(hypot(target.x - origin.x, target.y - origin.y) <= 0.6 * screen.width)
+        }
+    }
+
+    @Test func noTargetWhenThePointerCoversEveryCandidate() {
+        var random = SeededRandom(seed: 4)
+        let smallScreen = CGRect(x: 0, y: 0, width: 240, height: 160)
+        #expect(WanderPlanner.nextTarget(from: CGPoint(x: 8, y: 8), screen: smallScreen, petSize: size,
+                                         pointer: CGPoint(x: 120, y: 80), frontWindows: [], using: &random) == nil)
+    }
+
+    @Test func freeSpaceWinsOverTheFirstCoveredTarget() throws {
+        var random = SeededRandom(seed: 7)
+        let first = try #require(WanderPlanner.nextTarget(from: origin, screen: screen, petSize: size,
+                                                          pointer: distantPointer, frontWindows: [], using: &random))
+        let window = CGRect(origin: first, size: size)
+        random = SeededRandom(seed: 7)
+        let target = try #require(WanderPlanner.nextTarget(from: origin, screen: screen, petSize: size,
+                                                           pointer: distantPointer, frontWindows: [window], using: &random))
+        #expect(!CGRect(origin: target, size: size).intersects(window))
+    }
+
+    @Test func leastOverlapWinsWhenAllTwentyFourTargetsAreCovered() throws {
+        let screen = CGRect(x: -3000, y: -3000, width: 6000, height: 6000)
+        var random = SeededRandom(seed: 7)
+        let candidates = try (0..<24).map { _ in
+            try #require(WanderPlanner.nextTarget(from: .zero, screen: screen, petSize: size,
+                                                  pointer: CGPoint(x: 5000, y: 5000), frontWindows: [], using: &random))
+        }
+        let expected = try #require(candidates.max(by: { $0.y < $1.y }))
+        let window = CGRect(x: screen.minX, y: screen.minY, width: screen.width,
+                            height: expected.y - screen.minY + 1)
+        #expect(expected != candidates.first)
+        random = SeededRandom(seed: 7)
+        #expect(WanderPlanner.nextTarget(from: .zero, screen: screen, petSize: size,
+                                         pointer: CGPoint(x: 5000, y: 5000), frontWindows: [window], using: &random) == expected)
+        random = SeededRandom(seed: 7)
+        #expect(WanderPlanner.nextTarget(from: .zero, screen: screen, petSize: size,
+                                         pointer: CGPoint(x: 5000, y: 5000), frontWindows: [screen, window],
+                                         using: &random) == candidates.first)
+    }
+
+    @Test func readyMustFinishBeforeWanderingAndOtherStatesBlockIt() {
+        #expect(WanderPlanner.canWander(state: .idle, displaying: .idle))
+        #expect(WanderPlanner.canWander(state: .ready, displaying: .idle))
+        #expect(!WanderPlanner.canWander(state: .ready, displaying: .ready))
+        for clip in [PetClipKey.enter, .warning, .sleeping] {
+            #expect(!WanderPlanner.canWander(state: .idle, displaying: clip))
+        }
+        for state in [ThreadState.running, .needsInput, .blocked, .sleeping] {
+            #expect(!WanderPlanner.canWander(state: state, displaying: .idle))
+        }
+    }
+
+    @Test func facingFollowsHorizontalDirectionAndPointerStopsAtEightyPoints() {
+        #expect(WanderPlanner.facing(from: .zero, toward: CGPoint(x: -1, y: 0), keeping: .right) == .left)
+        #expect(WanderPlanner.facing(from: .zero, toward: CGPoint(x: 1, y: 0), keeping: .left) == .right)
+        #expect(WanderPlanner.facing(from: .zero, toward: CGPoint(x: 0, y: 1), keeping: .left) == .left)
+        let rect = CGRect(origin: .zero, size: size)
+        #expect(WanderPlanner.shouldStop(for: CGPoint(x: rect.maxX + 80, y: rect.midY), petRect: rect))
+        #expect(!WanderPlanner.shouldStop(for: CGPoint(x: rect.maxX + 81, y: rect.midY), petRect: rect))
+        #expect(!WanderPlanner.shouldStop(for: CGPoint(x: -70, y: -70), petRect: rect))
+    }
+
+    @Test func speedScalesWithSizeAndPositionEasesAtBothEnds() {
+        let target = CGPoint(x: 160, y: -120)
+        #expect(WanderPlanner.tripDuration(from: .zero, to: target, scale: 1) == 5)
+        #expect(WanderPlanner.tripDuration(from: .zero, to: target, scale: 2) == 2.5)
+        #expect(WanderPlanner.position(from: .zero, to: target, progress: -1) == .zero)
+        #expect(WanderPlanner.position(from: .zero, to: target, progress: 0.5) == CGPoint(x: 80, y: -60))
+        #expect(WanderPlanner.position(from: .zero, to: target, progress: 2) == target)
+        #expect(WanderPlanner.position(from: .zero, to: target, progress: 0.05).x < 8)
+        #expect(WanderPlanner.position(from: .zero, to: target, progress: 0.95).x > 152)
+    }
+
+    @Test func seededTargetsAndRestTimesRepeat() {
+        var first = SeededRandom(seed: 96)
+        var second = first
+        for _ in 0..<30 {
+            let target = WanderPlanner.nextTarget(from: origin, screen: screen, petSize: size, pointer: distantPointer,
+                                                  frontWindows: [], using: &first)
+            #expect(target == WanderPlanner.nextTarget(from: origin, screen: screen, petSize: size, pointer: distantPointer,
+                                                       frontWindows: [], using: &second))
+            let rest = WanderPlanner.restDuration(using: &first)
+            #expect(rest == WanderPlanner.restDuration(using: &second))
+            #expect((15...60).contains(rest))
+        }
+    }
+
+    @Test func fullScreenCheckUsesTheWholeScreenAndFlipUsesPrimaryHeight() {
+        let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let quartz = CGRect(x: -1280, y: -124, width: 1280, height: 1024)
+        let secondary = CGRect(x: -1280, y: 0, width: 1280, height: 1024)
+        #expect(WanderPlanner.appKitRect(from: quartz, primaryHeight: primary.height) == secondary)
+        #expect(WanderPlanner.appKitRect(from: CGRect(x: 20, y: 930, width: 80, height: 40), primaryHeight: 900)
+                == CGRect(x: 20, y: -70, width: 80, height: 40))
+        #expect(WanderPlanner.isFullScreen(frontWindows: [secondary], screens: [primary, secondary]))
+        #expect(!WanderPlanner.isFullScreen(frontWindows: [primary.insetBy(dx: 0, dy: 24)], screens: [primary, secondary]))
+    }
+}

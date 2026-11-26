@@ -7,11 +7,15 @@ final class PetPanel: NSPanel {
     var onClick: (() -> Void)?
     var onHover: ((Bool) -> Void)?
     var onContextMenu: ((NSEvent) -> Void)?
+    private(set) lazy var wanderer = Wanderer(panel: self)
+    var isInteracting: Bool { press != nil || trackingMenu }
 
+    private var preferredSize = CGSize(width: 64, height: 64)
     private var globalMouse: Any?
     private var localMouse: Any?
     private var press: (mouse: CGPoint, origin: CGPoint)?
     private var dragging = false
+    private var trackingMenu = false
     private var isHovering = false
     private var isPointerNear = false
 
@@ -34,35 +38,75 @@ final class PetPanel: NSPanel {
         petView.onMouseDown = { [weak self] _ in self?.beginPress() }
         petView.onMouseDragged = { [weak self] _ in self?.movePress() }
         petView.onMouseUp = { [weak self] _ in self?.endPress() }
-        petView.onContextMenu = { [weak self] event in self?.onContextMenu?(event) }
+        petView.onContextMenu = { [weak self] event in
+            guard let self else { return }
+            trackingMenu = true
+            wanderer.update()
+            onContextMenu?(event)
+            trackingMenu = false
+            wanderer.update()
+        }
+        petView.onWanderEligibilityChanged = { [weak self] in self?.wanderer.update() }
     }
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
     func resize(for pet: Pet) {
+        wanderer.stop()
         let size = pet.manifest.size ?? [96, 84]
         let scale = CGFloat(pet.manifest.scale ?? 1) * Settings.petSize.scale
-        let screen = screen ?? NSScreen.main
-        let width = CGFloat(size[0]) * scale
-        let height = CGFloat(size[1]) * scale
-        let available = screen?.visibleFrame.size ?? CGSize(width: width, height: height)
-        let fit = min(1, available.width / width, available.height / height)
-        setContentSize(CGSize(width: width * fit, height: height * fit))
-        place(saved: Settings.origin)
+        preferredSize = CGSize(width: CGFloat(size[0]) * scale, height: CGFloat(size[1]) * scale)
+        place(saved: isVisible ? frame.origin : Settings.origin)
+        wanderer.update()
     }
 
-    func place(saved: CGPoint?) {
+    private func place(saved: CGPoint?) {
         guard let main = NSScreen.main ?? NSScreen.screens.first else { return }
-        let origin = Placement.clampedOrigin(saved: saved, petSize: frame.size,
-                                             screens: NSScreen.screens.map(\.frame), main: main.visibleFrame)
-        setFrameOrigin(origin)
+        var screen: NSScreen?
+        if let saved {
+            let savedFrame = CGRect(origin: saved, size: frame.size)
+            var largestArea: CGFloat = 0
+            for candidate in NSScreen.screens {
+                let overlap = savedFrame.intersection(candidate.frame)
+                guard !overlap.isEmpty else { continue }
+                let area = overlap.width * overlap.height
+                if area > largestArea {
+                    screen = candidate
+                    largestArea = area
+                }
+            }
+        }
+        let bounds = (screen ?? main).visibleFrame
+        let scale = min(1, bounds.width / preferredSize.width, bounds.height / preferredSize.height)
+        let size = CGSize(width: preferredSize.width * scale, height: preferredSize.height * scale)
+        let origin = if let saved, screen != nil {
+            Placement.clampedOrigin(saved, petSize: size, in: bounds)
+        } else {
+            Placement.clampedOrigin(saved: nil, petSize: size, screens: [], main: bounds)
+        }
+        setFrame(CGRect(origin: origin, size: size), display: false)
         updateMouse()
+    }
+
+    func screenParametersChanged() {
+        guard isVisible else { return }
+        wanderer.stop()
+        place(saved: frame.origin)
+        if press != nil { press = (NSEvent.mouseLocation, frame.origin) }
+        Settings.origin = frame.origin
+        wanderer.update()
+    }
+
+    func moveForWander(to origin: CGPoint, pointer: CGPoint) {
+        setFrameOrigin(origin)
+        updateMouse(at: pointer)
     }
 
     func show() {
         guard !isVisible else { return }
         place(saved: Settings.origin)
+        wanderer.prepareToShow()
         orderFrontRegardless()
         petView.setRunning(true)
         globalMouse = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
@@ -76,6 +120,7 @@ final class PetPanel: NSPanel {
     }
 
     func hide() {
+        wanderer.stop()
         petView.setRunning(false)
         if let globalMouse { NSEvent.removeMonitor(globalMouse) }
         if let localMouse { NSEvent.removeMonitor(localMouse) }
@@ -87,9 +132,8 @@ final class PetPanel: NSPanel {
         orderOut(nil)
     }
 
-    private func updateMouse() {
+    private func updateMouse(at location: CGPoint = NSEvent.mouseLocation) {
         guard isVisible, press == nil else { return }
-        let location = NSEvent.mouseLocation
         isPointerNear = frame.insetBy(dx: -4, dy: -4).contains(location)
         let ignore = !isPointerNear || !petView.takesMouse(at: petView.convert(convertPoint(fromScreen: location), from: nil))
         if ignoresMouseEvents != ignore { ignoresMouseEvents = ignore }
@@ -99,6 +143,7 @@ final class PetPanel: NSPanel {
     private func beginPress() {
         setHovering(false)
         press = (NSEvent.mouseLocation, frame.origin)
+        wanderer.update()
     }
 
     private func setHovering(_ value: Bool) {
@@ -124,9 +169,11 @@ final class PetPanel: NSPanel {
             dragging = false
             place(saved: frame.origin)
             Settings.origin = frame.origin
+            wanderer.dropped()
         } else {
             updateMouse()
             onClick?()
+            wanderer.update()
         }
     }
 }

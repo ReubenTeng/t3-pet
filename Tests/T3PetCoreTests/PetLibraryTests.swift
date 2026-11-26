@@ -13,6 +13,19 @@ struct PetLibraryTests {
         #expect(result.issues.first?.reason == "missing required state idle")
     }
 
+    @Test func missingWalkClipUsesIdleFrames() throws {
+        let result = PetLibrary(builtInDir: petFixtures, userDir: petFixtures.appendingPathComponent("absent")).reload()
+        let pet = try #require(result.pets.first { $0.manifest.id == "ascii" })
+        let (walk, walkSpec) = pet.clip(for: .walk)
+        let (idle, idleSpec) = pet.clip(for: .idle)
+        guard case let .ascii(walkFrames) = walk, case let .ascii(idleFrames) = idle else {
+            Issue.record("Expected ASCII frames")
+            return
+        }
+        #expect(walkFrames == idleFrames)
+        #expect(walkSpec.fps == idleSpec.fps)
+    }
+
     @Test func validatesDimensionsAndKind() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let wrongSize = folder.appendingPathComponent("wrong-size")
@@ -55,12 +68,12 @@ struct PetLibraryTests {
         #expect(result.issues.isEmpty, "\(result.issues)")
         let sports = Set(["dunk", "kick", "ace", "shred"])
         #expect(Set(result.pets.map(\.manifest.id)) == sports.union(["byte", "blob", "tee"]))
-        let expectedStates = Set(PetClipKey.allCases.filter { $0 != .enter }.map(\.rawValue))
+        let expectedStates = Set(PetClipKey.allCases.filter { $0 != .enter && $0 != .walk }.map(\.rawValue))
         for pet in result.pets where sports.contains(pet.manifest.id) {
             #expect(pet.manifest.kind == .sprite)
             #expect(pet.manifest.size == [32, 32])
             #expect(pet.manifest.scale == 2)
-            #expect(Set(pet.manifest.states.keys) == expectedStates)
+            #expect(Set(pet.manifest.states.keys).subtracting([PetClipKey.walk.rawValue]) == expectedStates)
             for clip in pet.manifest.states.values {
                 #expect(clip.loop)
             }

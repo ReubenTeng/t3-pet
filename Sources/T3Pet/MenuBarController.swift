@@ -64,6 +64,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let size = makeItem("Pet Size", nil)
         size.submenu = sizes
         menu.addItem(size)
+        let wander = makeItem("Wander", #selector(toggleWander))
+        wander.state = Settings.wander ? .on : .off
+        menu.addItem(wander)
         menu.addItem(.separator())
 
         let notify = makeItem("Notify When Input Needed", #selector(toggleNotifications))
@@ -100,6 +103,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func togglePet() { controller.toggleVisibility() }
+    @objc private func toggleWander() { controller.toggleWander() }
     @objc private func openNextWaitingThread() { controller.openNextWaitingThread() }
     @objc private func toggleNotifications() { controller.toggleNotifications() }
     @objc private func toggleLimitNotifications() { controller.toggleLimitNotifications() }

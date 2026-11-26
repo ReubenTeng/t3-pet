@@ -1,7 +1,7 @@
 import Foundation
 
 public enum PetClipKey: String, CaseIterable, Sendable {
-    case idle, running, needs_input, ready, blocked, warning, sleeping, enter
+    case idle, running, needs_input, ready, blocked, warning, sleeping, enter, walk
 
     public static func `for`(_ state: ThreadState) -> PetClipKey {
         switch state {

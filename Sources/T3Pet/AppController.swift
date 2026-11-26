@@ -167,8 +167,13 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
             NSMenu.popUpContextMenu(menu.makeMenu(includeQuit: false), with: event, for: panel.petView)
         }
         let workspace = NSWorkspace.shared.notificationCenter
-        observe(workspace, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification) { [weak self] in self?.panel.petView.updateMotion() }
-        observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in self?.panel.place(saved: Settings.origin) }
+        observe(workspace, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification) { [weak self] in
+            self?.panel.petView.updateMotion()
+            self?.panel.wanderer.update()
+        }
+        observe(workspace, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.panel.wanderer.checkFrontWindow() }
+        observe(workspace, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.panel.wanderer.checkFrontWindow() }
+        observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in self?.panel.screenParametersChanged() }
         panel.petView.updateMotion()
         if claude == nil { limits[.claude] = .noData("Disabled for this run") }
         reloadPets()
@@ -177,6 +182,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
 
     func applicationWillTerminate(_ notification: Notification) {
         stopPolling()
+        panel.wanderer.stop()
         tray.dismiss()
         hotkey?.stop()
         for (center, observer) in observers { center.removeObserver(observer) }
@@ -233,6 +239,11 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         tray.dismiss()
         Settings.petSize = size
         if let currentPet { panel.resize(for: currentPet) }
+    }
+
+    func toggleWander() {
+        Settings.wander.toggle()
+        panel.wanderer.update()
     }
 
     func toggleNotifications() {

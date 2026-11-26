@@ -36,6 +36,8 @@ Hover over the pet or click it to open the tray. The tray lists the threads that
 
 Click a thread in the tray to open it in T3 Code.
 
+The pet takes short walks on its screen when idle, or after the Ready animation. When a thread needs input, the pet stops and waves.
+
 ## Install
 
 Requirements: macOS 15 or later, and Command Line Tools for Xcode 27.2 or later.
@@ -60,7 +62,8 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 
 - **Show or hide the pet:** press Option+Shift+P, or use the paw menu.
 - **Open the next waiting thread:** press Option+Shift+O to open the thread that has waited the longest.
-- **Move the pet:** drag it. The pet keeps its position.
+- **Move the pet:** drag it. The pet saves its position and stays there for two minutes.
+- **Keep the pet in one place:** turn off **Wander** in the paw menu. With macOS Reduce Motion on, **Wander** is off by default.
 - **Change the pet or its size:** use the paw menu, or right-click the pet.
 - **Notifications:** select **Notify When Input Needed** in the paw menu to get a notification when a thread starts to wait for you.
 - **Limit warnings:** the pet warns you when Claude or Codex reaches 90% of a limit. To stop these warnings, turn off **Notify When Limits Are High**.
