@@ -1,6 +1,6 @@
 # Custom Pets for T3 Pet
 
-T3 Pet comes with three built-in pets (**Byte**, **Blob**, and **Tee**), and you can add your own sprite or ASCII pets by dropping a folder into the T3 Pet user pets directory.
+T3 Pet has seven built-in pets. You can add a sprite or ASCII pet to the user pets folder.
 
 ## Where User Pets Live
 
@@ -13,7 +13,7 @@ Place each custom pet in its own subfolder at:
 You can also open this directory directly from the T3 Pet menu bar icon via **Open Pets Folder**.
 
 - T3 Pet watches this folder and reloads pets automatically when files change.
-- If a user pet has the same `id` as a built-in pet (`byte`, `blob`, or `tee`), the user pet replaces the built-in one.
+- If a user pet has the same `id` as a built-in pet, the user pet replaces it. Refer to the table for the built-in IDs.
 - If a pet folder has an invalid manifest or missing/malformed assets, T3 Pet skips it, logs the reason, and displays it as disabled (with the error reason) in the **Choose Pet** menu.
 
 ## Folder Structure
@@ -176,8 +176,16 @@ Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls b
 
 > If macOS **Reduce Motion** is enabled, T3 Pet renders frame `0` of the active state without animating.
 
-## Built-in Pets Preview
+## Built-in Pets
 
-- Sprite & ASCII contact sheet: [`docs/pets-preview.png`](pets-preview.png)
-- Plain-text Tee sheet: [`docs/pets-preview-tee.txt`](pets-preview-tee.txt)
-- Generator script: [`scripts/art/make_pets.py`](../scripts/art/make_pets.py)
+| Pet | ID | Preview |
+|---|---|---|
+| Byte, the cat | `byte` | [Contact sheet](pets-preview.png) |
+| Blob, the slime | `blob` | [Contact sheet](pets-preview.png) |
+| Tee, the ASCII creature | `tee` | [Plain-text sheet](pets-preview-tee.txt) |
+| Dunk, the basketball bunny | `dunk` | [Contact sheet](pets-preview-dunk.png) |
+| Kick, the soccer penguin | `kick` | [Contact sheet](pets-preview-kick.png) |
+| Ace, the tennis shiba | `ace` | [Contact sheet](pets-preview-ace.png) |
+| Shred, the skateboard raccoon | `shred` | [Contact sheet](pets-preview-shred.png) |
+
+To make the built-in art again, run `python3 scripts/art/make_pets.py`.

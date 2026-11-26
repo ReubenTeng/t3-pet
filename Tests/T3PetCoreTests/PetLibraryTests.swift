@@ -53,6 +53,17 @@ struct PetLibraryTests {
         let builtIn = root.appendingPathComponent("Sources/T3Pet/Resources/Pets")
         let result = PetLibrary(builtInDir: builtIn, userDir: builtIn.appendingPathComponent("absent")).reload()
         #expect(result.issues.isEmpty, "\(result.issues)")
-        #expect(Set(result.pets.map(\.manifest.id)) == ["byte", "blob", "tee"])
+        let sports = Set(["dunk", "kick", "ace", "shred"])
+        #expect(Set(result.pets.map(\.manifest.id)) == sports.union(["byte", "blob", "tee"]))
+        let expectedStates = Set(PetClipKey.allCases.filter { $0 != .enter }.map(\.rawValue))
+        for pet in result.pets where sports.contains(pet.manifest.id) {
+            #expect(pet.manifest.kind == .sprite)
+            #expect(pet.manifest.size == [32, 32])
+            #expect(pet.manifest.scale == 2)
+            #expect(Set(pet.manifest.states.keys) == expectedStates)
+            for clip in pet.manifest.states.values {
+                #expect(clip.loop)
+            }
+        }
     }
 }

@@ -1,0 +1,54 @@
+{
+  "id": "shred",
+  "name": "Shred",
+  "kind": "sprite",
+  "size": [
+    32,
+    32
+  ],
+  "scale": 2,
+  "states": {
+    "idle": {
+      "frames": "idle.png",
+      "count": 6,
+      "fps": 6,
+      "loop": true
+    },
+    "running": {
+      "frames": "running.png",
+      "count": 8,
+      "fps": 12,
+      "loop": true
+    },
+    "needs_input": {
+      "frames": "needs_input.png",
+      "count": 6,
+      "fps": 8,
+      "loop": true
+    },
+    "ready": {
+      "frames": "ready.png",
+      "count": 8,
+      "fps": 10,
+      "loop": true
+    },
+    "blocked": {
+      "frames": "blocked.png",
+      "count": 6,
+      "fps": 8,
+      "loop": true
+    },
+    "warning": {
+      "frames": "warning.png",
+      "count": 4,
+      "fps": 5,
+      "loop": true
+    },
+    "sleeping": {
+      "frames": "sleeping.png",
+      "count": 4,
+      "fps": 2,
+      "loop": true
+    }
+  }
+}

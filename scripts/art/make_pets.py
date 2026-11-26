@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate built-in pet art assets (Byte, Blob, Tee) and preview sheets for T3 Pet.
+"""Generate built-in pet art assets and preview sheets for T3 Pet.
 
 Uses only the Python standard library (zlib + struct) and produces deterministic,
 byte-for-byte identical output on every run.
@@ -1514,6 +1514,519 @@ class Canvas:
             cx += 6 * scale
 
 
+def sport_layer(g: Grid, x: int, y: int, art: Sequence[str]) -> Grid:
+    layer = new_grid()
+    stamp(layer, x, y, art)
+    return composite(g, add_outline(layer))
+
+
+def sport_dot(g: Grid, x: int, y: int, rx: float, ry: float, color: str) -> Grid:
+    layer = new_grid()
+    fill_ellipse(layer, x + 0.5, y + 0.5, rx, ry, color)
+    return composite(g, add_outline(layer))
+
+
+def sport_line(g: Grid, start: Tuple[int, int], end: Tuple[int, int], color: str) -> None:
+    x_start, y_start = start
+    dx, dy = end[0] - x_start, end[1] - y_start
+    steps = max(abs(dx), abs(dy), 1)
+    for step in range(steps + 1):
+        put(g, x_start + round(dx * step / steps), y_start + round(dy * step / steps), color)
+
+
+def sport_place(
+    layer: Grid, x: int = 15, y: int = 29, *, width: float = 1, height: float = 1,
+    angle: int = 0, flip: bool = False, pivot_y: int = 29,
+) -> Grid:
+    cosine = round(math.cos(math.radians(angle)), 8)
+    sine = round(math.sin(math.radians(angle)), 8)
+    radius = math.ceil(math.hypot(FRAME_W * width, FRAME_H * height))
+    visible = []
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            sx = (dx * cosine + dy * sine) / width
+            sy = (-dx * sine + dy * cosine) / height
+            color = get(layer, 15 + round(-sx if flip else sx), pivot_y + round(sy))
+            if color != ".":
+                visible.append((dx, dy, color))
+    assert visible
+    cols, rows, _ = zip(*visible)
+    x = min(max(x, 1 - min(cols)), FRAME_W - 2 - max(cols))
+    y = min(max(y, 1 - min(rows)), FRAME_H - 2 - max(rows))
+    result = new_grid()
+    for dx, dy, color in visible:
+        put(result, x + dx, y + dy, color)
+    return result
+
+
+def sport_face(g: Grid, eyes: Tuple[int, int], y: int, mouth: int, mood: str, *, beak: bool = False) -> None:
+    expression = {
+        "alert": ["KK", "WK", "KK"],
+        "happy": [" K ", "K K"],
+        "dizzy": ["K K", " K ", "K K"],
+        "sleep": ["   ", "KKK", "  K"],
+        "blink": ["   ", "   ", "KKK"],
+        "pant": ["KK", "WK", "KK"],
+    }[mood]
+    for eye in eyes:
+        stamp(g, eye, y, expression)
+    if beak:
+        stamp(g, mouth - 1, y + 3, ["YOY", " O "] if mood != "pant" else ["YOY", "OKO", " O "])
+    elif mood == "happy" or mood == "pant":
+        stamp(g, mouth - 1, y + 3, ["KKK", "KRK", " K "])
+    elif mood == "dizzy":
+        stamp(g, mouth - 1, y + 3, [" K ", "K K"])
+    else:
+        stamp(g, mouth - 1, y + 3, [" K ", "K K" if mood == "sleep" else " K "])
+
+
+def sport_arm(g: Grid, start: Tuple[int, int], hand: Tuple[int, int], color: str, size: float = 2) -> Grid:
+    layer = new_grid()
+    left, top = start
+    x, y = hand
+    for dx, dy in ((0, 0), (1, 0), (0, 1)):
+        sport_line(layer, (left + dx, top + dy), (x + dx, y + dy), color)
+    fill_ellipse(layer, x + 0.5, y + 0.5, size, size, color)
+    return composite(g, add_outline(layer))
+
+
+def dunk_pose(mood: str = "alert", arms=((8, 22), (22, 21)), stride=0, ears=0, curl=False) -> Grid:
+    g = new_grid()
+    g = sport_dot(g, 22, 24, 2.5, 2.5, "W")
+    g = sport_dot(g, 11 - stride, 27, 3, 1.6, "D")
+    g = sport_dot(g, 18 + stride, 27 - abs(stride), 3, 1.6, "F")
+    g = sport_arm(g, (11, 21), arms[0], "D")
+    g = sport_layer(g, 9, 19, [" UUUUUUU ", "UTTTTTTTU", "UTTWTWTTU", "UTTWWTTTU", "UTTTWTTTU", "UTTTTTTUU", " UUUUUUU "])
+    head = new_grid()
+    if ears == -2 or curl:
+        stamp(head, 5, 8, ["  DDD           FFF  ", " DFRFDD       FFRFF ", "DFRRRFFDD   FFRRRFD", " FDDFRFFFF FFRRDDF ", "   DDDFFFFFFFDDD   "])
+    else:
+        stamp(head, 9, 3 + ears, [" FF     DD ", "FRF    DRFD", "FRRF   DRFD", "FRRFD  FRFD", "FRRFD FFRFD", " FFRF FFRF ", "  FFFFFFFFF"])
+    fill_ellipse(head, 15, 14.5, 7.6, 6.3, "F")
+    fill_ellipse(head, 15, 17.5, 6.6, 3.4, "D", y_min=17)
+    fill_ellipse(head, 14.5, 17, 5.7, 3.4, "L")
+    stamp(head, 10, 10, [" LL", "L  "])
+    stamp(head, 9, 16, ["RR         RR"])
+    sport_face(head, (10, 17), 13, 14, mood)
+    put(head, 14, 16, "R")
+    g = composite(g, shift_grid(add_outline(head), -2, 2) if curl else add_outline(head))
+    return sport_arm(g, (19, 21), arms[1], "F")
+
+
+def kick_pose(mood: str = "alert", arms=((6, 20), (23, 20)), feet=((11, 27), (20, 27))) -> Grid:
+    g = new_grid()
+    g = sport_arm(g, (9, 19), arms[0], "D", 1.7)
+    g = sport_arm(g, (20, 19), arms[1], "D", 1.7)
+    for x, y in feet:
+        g = sport_layer(g, x - 2, y - 1, [" YOO ", "YOOOO", " OOO "])
+    body = new_grid()
+    fill_ellipse(body, 15, 18, 8.7, 10.2, "D")
+    fill_ellipse(body, 14, 17, 7.5, 9.3, "F")
+    stamp(body, 11, 8, ["  FL  ", " LLLF ", "LFLFFF"])
+    fill_ellipse(body, 15, 20, 6.5, 7.3, "L")
+    fill_ellipse(body, 12.8, 16.5, 3.9, 4.9, "W")
+    fill_ellipse(body, 17.4, 16.5, 3.9, 4.9, "W")
+    fill_ellipse(body, 14.5, 21.3, 5.4, 4.1, "W")
+    stamp(body, 10, 10, [" LL", "L  "])
+    stamp(body, 9, 17, ["RR         RR"])
+    sport_face(body, (11, 17), 14, 15, mood, beak=True)
+    stamp(body, 10, 22, ["   TTTTTUU  ", " TTTTUUU T  ", "           U"])
+    return composite(g, add_outline(body))
+
+
+def ace_pose(mood: str = "alert", arms=((8, 22), (22, 20)), stride=0, wag=0, curl=False) -> Grid:
+    g = new_grid()
+    g = sport_layer(g, 19, 14 + wag, ["    LLLF  ", "   LLFFFD ", "   FFD DFD", "   FD  DFD", "   FDDDFD ", "  FFFFFD  ", " FFFFD    ", "FFFD      "])
+    g = sport_dot(g, 11 - stride, 27, 2.9, 1.8, "D")
+    g = sport_dot(g, 18 + stride, 27 - abs(stride), 2.9, 1.8, "L")
+    g = sport_arm(g, (11, 21), arms[0], "D")
+    g = sport_dot(g, 15, 23, 5.8, 4.5, "F")
+    fill_ellipse(g, 15, 24.1, 3.6, 2.8, "L")
+    head = new_grid()
+    stamp(head, 8, 5, [" F          F ", "FRF        FRF", "FRRF      FRRF", "FRRFF    FFRRF", "FFDFD    FDDFD", "FFDFDFDDFDFDFD"])
+    fill_ellipse(head, 15, 14.5, 7.6, 6.5, "D")
+    fill_ellipse(head, 14.6, 13.7, 7, 5.5, "F")
+    fill_ellipse(head, 11, 17, 3.5, 2.4, "L")
+    fill_ellipse(head, 19, 17, 3.5, 2.4, "L")
+    fill_ellipse(head, 15, 18.4, 6.4, 2.6, "L")
+    stamp(head, 8, 11, ["TTTTTTTTTTTTTU", "UTSSTTTTTTTUTU"])
+    stamp(head, 8, 16, [" RR        RR "])
+    stamp(head, 10, 13, [" W      W"])
+    sport_face(head, (10, 17), 14, 14, mood)
+    stamp(head, 13, 16, ["KKK", " K "])
+    g = composite(g, shift_grid(add_outline(head), -2, 2) if curl else add_outline(head))
+    return sport_arm(g, (18, 22), arms[1], "F")
+
+
+def shred_pose(mood: str = "alert", arms=((7, 21), (23, 21)), stride=0, tail=0, curl=False) -> Grid:
+    g = sport_layer(new_grid(), 19, 19 + tail, ["     FFF ", "    FDLDF", "    DDDDF", "   LLLDF ", "  DDDLDF ", "DFLDDDF  ", "DDLFFF   "])
+    g = sport_dot(g, 11 - stride, 27, 2.8, 1.5, "D")
+    g = sport_dot(g, 19 + stride, 27 - abs(stride), 2.8, 1.5, "F")
+    g = sport_arm(g, (10, 21), arms[0], "D")
+    g = sport_dot(g, 15, 22, 5.9, 5, "F")
+    fill_ellipse(g, 15, 23.8, 3.6, 3, "L")
+    head = new_grid()
+    stamp(head, 7, 6, [" DD ", "DURD", "DURDD", "DDDFF"])
+    fill_ellipse(head, 15, 14.5, 8.1, 6.7, "F")
+    fill_ellipse(head, 15, 17.4, 7.4, 3.6, "L")
+    stamp(head, 8, 12, [" NN         N ", "NNNNN   NNNNNN", "DNNNNN NNNNNND", " DNNNN NNNNND ", "  DNN   NND   "])
+    stamp(head, 10, 4, ["   TTTTT   ", "  OTTTTTU  ", " OTTTTTTUU ", " TTTTTTUUU ", "TTTTTTUUUUU", "  UUUUUTTTUUUU"])
+    stamp(head, 8, 17, ["RR          RR"])
+    sport_face(head, (10, 17), 14, 14, mood)
+    stamp(head, 14, 16, ["KK"])
+    g = composite(g, shift_grid(add_outline(head), -2, 2) if curl else add_outline(head))
+    return sport_arm(g, (19, 21), arms[1], "F")
+
+
+def sport_ball(g: Grid, x: int, y: int, kind: str, shape: str = "round", spin: int = 0) -> Grid:
+    if kind == "basket":
+        art = [" YOO ", "OYOKO", "OOOOK", "KKKKO", " OOU "] if spin % 2 else [" YKO ", "OYOKO", "KKKKO", "OKOOU", " OKU "]
+        if shape == "flat":
+            art = [" YYKO ", "OOKOOO", " KKKU "]
+        elif shape == "tall":
+            art = [" YO ", "OYKO", "OOKO", "KKKK", "OKOU", " OU "]
+    elif kind == "soccer":
+        art = [" WKW ", "WWKWW", "KKWWK", "WLKKL", " WLL "] if spin % 2 else [" WWW ", "WKKWK", "WKKWW", "KWWKL", " WLL "]
+        if shape == "flat":
+            art = [" WKKW ", "KKWWKK", " WWLL "]
+    else:
+        art = [" WY", "YYS", " SY"] if spin % 2 else [" Y ", "WYY", " SY"]
+    x_pad, y_pad = len(art[0]) // 2 + 1, len(art) // 2 + 1
+    x = min(max(x, x_pad), FRAME_W - 1 - x_pad)
+    y = min(max(y, y_pad), FRAME_H - 1 - y_pad)
+    return sport_layer(g, x - x_pad + 1, y - y_pad + 1, art)
+
+
+def sport_hoop(g: Grid, x: int, y: int, sway: int = 0) -> Grid:
+    g = sport_layer(g, x + 3, y - 4, ["WWS", "WSS", "WSW", "SSW", " S "])
+    stamp(g, x + 5, y + 1, ["KN", "KN", "KN", "KN", "KN", "KN", "KN", "KN"])
+    g = sport_layer(g, x + sway, y + 1, ["WLWLW", " LWL ", " WLW ", "  L  "])
+    stamp(g, x - 1, y - 1, [" KKKKKK ", "KOOOOOYK", " KKKKKK "])
+    return g
+
+
+def sport_goal(g: Grid, bulge: int = 0) -> Grid:
+    for row in range(20, 28):
+        for col in range(22, 30):
+            if (col + row) % 3 == 0 or row == 27:
+                put(g, col, row, "D")
+    stamp(g, 20, 17, [" KKKKKKKKK ", "KWWWWWWWWWK", "KSK     KSK", "KSK     KSK", "KSK     KSK", "KSK     KSK", "KSK     KSK", "KSK     KSK", "KSK     KSK", "KSK     KSK", " K       K "])
+    if bulge:
+        sport_line(g, (29, 21), (31, 24), "W")
+        sport_line(g, (31, 24), (29, 27), "L")
+    return g
+
+
+def sport_racket(angle: int = 0) -> Grid:
+    g = sport_layer(new_grid(), 14, 13, [" O ", "OO ", "ODO", " DO", " OO"])
+    g = sport_layer(g, 12, 6, [" TTT  ", "TWSST ", "TLULUT", "TUSUST", "TSULUT", " TSTU ", "  U   "])
+    return sport_place(g, 15, 15, angle=angle, pivot_y=15)
+
+
+def sport_trophy(g: Grid, x: int, y: int) -> Grid:
+    return sport_layer(g, x - 3, y - 4, ["  YYY  ", "YOWYYOY", "Y YYY Y", " OYOYO ", "  OYO  ", "   Y   ", "  YOO  ", " OOOOO "])
+
+
+def sport_board(g: Grid, x: int, y: int, angle: int = 0, side: str = "top", spin: int = 0) -> Grid:
+    layer = new_grid()
+    if side != "edge":
+        wheels = " KDDK     KDDK " if spin % 2 else " KWDK     KWDK "
+        stamp(layer, 8, 16, [wheels, "  KK       KK  "])
+    decks = {
+        "top": [" KK           KK ", "KSSKKKKKKKKKKKSSK", " KSSSSSSSSSSSSSK ", "  KKKKKKKKKKKKK  "],
+        "bottom": [" KK           KK ", "KRRKKKKKKKKKKKRRK", " KRRRRTTOOTRRRRK ", "  KKKKKKKKKKKKK  "],
+        "edge": [" KK           KK ", "KSSKKKKKKKKKKKSSK", " KKKKKKKKKKKKKKK "],
+    }
+    stamp(layer, 7, 13, decks[side])
+    return composite(g, sport_place(layer, x, y, angle=angle, pivot_y=15))
+
+
+def sport_motion(g: Grid, x: int, y: int, phase: int, *, dust: bool = False) -> None:
+    if dust:
+        stamp(g, x, y + phase % 2, ["  L  ", " LWLS", "LSS  "] if phase % 2 else [" L  L ", "LSS  S"])
+    else:
+        stamp(g, x, y + phase % 2, [" SSSS", "   WW", "SSS  "])
+
+
+def sport_zs(g: Grid, phase: int, x: int = 20) -> None:
+    draw_z_small(g, x + phase // 2, 14 - phase)
+    if phase:
+        draw_z_big(g, x + 5, 8 - phase)
+
+
+def sport_confetti(g: Grid, phase: int) -> None:
+    for x, y, color in ((3, 12, "S"), (7, 7, "R"), (18, 7, "Y"), (20, 16, "S"), (27, 11, "R")):
+        stamp(g, x + (phase + x) % 3, y + phase, [color, " " + color])
+
+
+def build_dunk(clips: Dict[str, List[Grid]]) -> None:
+    for index, (ball_y, shape, bob, squash) in enumerate((
+        (20, "round", -1, 1.02), (23, "tall", 0, 1), (26, "tall", 0, .96),
+        (27, "flat", 0, .91), (24, "tall", -1, 1), (21, "round", -1, 1.04),
+    )):
+        pose = dunk_pose("blink" if index == 3 else "alert", arms=((8, 22), (23, 19 + index // 2)))
+        g = sport_place(pose, 13, 29 + bob, height=squash, width=1.04 if index == 3 else 1)
+        clips["idle"].append(sport_ball(g, 25, ball_y, "basket", shape, index))
+
+    for index, (x, lift, ball_x, ball_y, shape) in enumerate((
+        (13, 2, 25, 20, "round"), (15, 1, 25, 24, "tall"), (16, 0, 20, 27, "flat"), (17, 2, 8, 24, "tall"),
+        (17, 3, 5, 19, "round"), (15, 1, 6, 24, "tall"), (13, 0, 11, 27, "flat"), (12, 1, 22, 24, "tall"),
+    )):
+        g = new_grid()
+        sport_motion(g, 2 if index < 4 else 24, 26, index, dust=True)
+        pose = dunk_pose(arms=((8, 19 + index % 2), (23, 22)), stride=1 + index % 2, ears=index % 2)
+        g = composite(g, sport_place(pose, x, 29 - lift, height=1 if lift else .88, flip=index in (3, 4, 5, 6)))
+        clips["running"].append(sport_ball(g, ball_x, ball_y, "basket", shape, index))
+
+    for index, bob in enumerate((0, -1, -2, -2, -1, 0)):
+        pose = dunk_pose("happy" if index in (2, 3) else "alert", arms=((8, 17), (25, 10 - index % 2)))
+        g = sport_place(pose, 12, 29 + bob)
+        g = sport_ball(g, 22, 7 + bob - index % 2, "basket", spin=index)
+        draw_bang(g, 27, 1 + (index in (0, 5)))
+        clips["needs_input"].append(g)
+
+    for index, (x, lift, squash, ball_x, ball_y, sway) in enumerate((
+        (11, 0, .88, 18, 22, 0), (11, 2, .98, 19, 17, 0), (12, 5, .88, 21, 11, 0), (13, 8, .8, 23, 6, 0),
+        (13, 8, .8, 25, 10, 1), (12, 5, .9, 26, 16, -1), (11, 0, .82, 24, 23, 1), (11, 0, .9, 21, 26, 0),
+    )):
+        g = sport_hoop(new_grid(), 23, 10, sway)
+        hand = ((23, 22), (24, 18), (25, 14), (25, 10), (26, 13), (24, 16), (23, 19), (23, 22))[index]
+        pose = dunk_pose("happy", arms=((8, 19), hand), stride=1, ears=2)
+        g = composite(g, sport_place(pose, x, 29 - lift, height=squash, width=1.08 if index in (0, 6) else 1))
+        g = sport_ball(g, ball_x, ball_y, "basket", spin=index)
+        if 3 <= index <= 6:
+            draw_sparkle_big(g, 4, 10 + index % 3)
+            draw_sparkle_small(g, 29 - index % 2, 3 + index % 2)
+        clips["ready"].append(g)
+
+    for index, (ball_x, ball_y, height) in enumerate(((16, 7, .93), (19, 4, .83), (25, 6, .77), (27, 13, .8), (24, 22, .85), (19, 14, .89))):
+        g = sport_place(dunk_pose("dizzy", arms=((7, 21), (23, 22)), ears=-2), 14, 29, height=height)
+        draw_dizzy_halo(g, 12, 8 + index % 2, index % 2)
+        clips["blocked"].append(sport_ball(g, ball_x, ball_y, "basket", spin=index))
+
+    for index, hand_y in enumerate((20, 17, 12, 15)):
+        pose = dunk_pose("pant" if index < 2 else "blink", ears=index % 2)
+        g = sport_place(pose, 13, 29, height=.94 if index % 2 else 1)
+        g = sport_arm(g, (8, 21), (7 + index // 2, hand_y), "D", 1.6)
+        g = sport_ball(g, 23, 23, "basket")
+        stamp(g, 20, 20, ["FF  ", "FFDK", " FDK"])
+        draw_sweat_drop(g, 26, 9 + index)
+        clips["warning"].append(g)
+
+    for index, breath in enumerate((.61, .66, .7, .66)):
+        g = sport_ball(new_grid(), 11, 26, "basket")
+        pose = dunk_pose("sleep", arms=((10, 23), (19, 23)), curl=True)
+        g = composite(g, sport_place(pose, 17, 24, width=1.08, height=breath))
+        sport_zs(g, index)
+        clips["sleeping"].append(g)
+
+
+def build_kick(clips: Dict[str, List[Grid]]) -> None:
+    for index, (ball_y, toe, bob) in enumerate(((19, 24, 0), (16, 24, -1), (15, 25, -1), (17, 26, 0), (21, 26, 0), (23, 26, 0))):
+        pose = kick_pose("blink" if index == 5 else "alert", arms=((7, 21), (23, 17 + index % 2)), feet=((11, 27), (23, toe)))
+        g = sport_place(pose, 13, 29 + bob, height=1.07 if index == 1 else .93 if index == 5 else 1)
+        clips["idle"].append(sport_ball(g, 24, ball_y, "soccer", spin=index))
+
+    for index, (x, lift, ball_x, ball_y) in enumerate(((13, 0, 24, 26), (14, 1, 26, 24), (15, 2, 28, 25), (14, 1, 27, 26), (12, 0, 24, 26), (12, 1, 25, 24), (13, 2, 27, 24), (13, 1, 26, 25))):
+        g = new_grid()
+        sport_motion(g, 1, 22, index, dust=index % 4 == 0)
+        direction = index % 4
+        pose = kick_pose(arms=((6, 15 + direction * 2), (24, 21 - direction * 2)), feet=((9 + direction, 27 - direction), (23 - direction, 24 + direction)))
+        g = composite(g, sport_place(pose, x, 29 - lift, height=.94 if lift == 0 else 1, angle=8))
+        clips["running"].append(sport_ball(g, ball_x, ball_y, "soccer", spin=index))
+
+    for index, wave in enumerate((0, 2, 4, 4, 2, 0)):
+        g = sport_ball(new_grid(), 22, 26, "soccer")
+        pose = kick_pose("happy" if wave > 2 else "alert", arms=((6 + wave // 2, 17 - wave), (23, 21)), feet=((11, 27), (23, 23)))
+        g = composite(g, sport_place(pose, 14, height=1 + .015 * wave))
+        draw_bang(g, 25, 5 - wave // 2)
+        clips["needs_input"].append(g)
+
+    for index, (x, height, angle, ball_x, ball_y) in enumerate((
+        (11, .93, -8, 18, 26), (11, 1, 5, 21, 25), (12, 1.07, 12, 26, 23), (11, .88, 18, 28, 24),
+        (12, .58, 20, 28, 26), (15, .47, 12, 26, 26), (17, .53, 5, 23, 27), (13, .75, -4, 20, 26),
+    )):
+        g = sport_goal(new_grid(), int(index in (2, 3)))
+        pose = kick_pose("happy", arms=((5, 18 if index < 4 else 23), (24, 15 if index < 4 else 24)), feet=((9, 27), (23, 22 if index == 1 else 26)))
+        if index in (4, 5, 6):
+            sport_motion(g, max(0, x - 12), 26, index, dust=True)
+        g = composite(g, sport_place(pose, x, 29, width=1.18 if index in (4, 5, 6) else 1, height=height, angle=angle))
+        g = sport_ball(g, ball_x, ball_y, "soccer", spin=index)
+        if index >= 2:
+            sport_confetti(g, index - 2)
+        clips["ready"].append(g)
+
+    for index, (x, y, angle, height, ball_x) in enumerate(((13, 18, -16, .96, 23), (14, 18, -35, .93, 25), (13, 22, -61, .64, 27), (13, 24, -5, .42, 28), (13, 24, 4, .49, 27), (13, 21, -5, .77, 25))):
+        pose = kick_pose("dizzy", arms=((4, 18), (25, 16)))
+        g = sport_place(pose, x, y, width=1.14 if index in (3, 4) else 1, height=height, angle=angle, pivot_y=18)
+        if index in (0, 1, 2):
+            draw_sparkle_small(g, 24, 8 + index * 2)
+        else:
+            draw_dizzy_halo(g, 14, 10 + (index - 3), index % 2)
+        clips["blocked"].append(sport_ball(g, ball_x, 26, "soccer", spin=index))
+
+    for index, breath in enumerate((1, .94, .9, .94)):
+        g = sport_place(kick_pose("pant", arms=((6, 23), (23, 23))), 14, height=breath, width=1.07 if index == 2 else 1)
+        draw_sweat_drop(g, 24, 10 + index)
+        if index != 3:
+            stamp(g, 21, 20, [" W", "S "])
+        clips["warning"].append(g)
+
+    for index, breath in enumerate((.51, .56, .59, .56)):
+        g = sport_ball(new_grid(), 10, 26, "soccer")
+        pose = kick_pose("sleep", arms=((6, 20), (23, 22)), feet=((12, 27), (20, 27)))
+        g = composite(g, sport_place(pose, 17, 26, width=1.16, height=breath, angle=-14))
+        sport_zs(g, index)
+        clips["sleeping"].append(g)
+
+
+def ace_racket(g: Grid, x: int, y: int, angle: int) -> Grid:
+    g = composite(g, sport_place(sport_racket(angle), x, y, pivot_y=15))
+    stamp(g, x - 1, y, ["FF", "DF"])
+    return g
+
+
+def build_ace(clips: Dict[str, List[Grid]]) -> None:
+    for index, (ball_y, racket_y, tilt) in enumerate(((15, 20, 82), (12, 19, 86), (10, 19, 86), (11, 19, 88), (14, 19, 86), (17, 20, 80))):
+        pose = ace_pose("blink" if index == 5 else "alert", arms=((8, 22), (23, racket_y)), wag=index % 3 - 1)
+        g = sport_place(pose, 12, height=.95 if index == 5 else 1)
+        g = ace_racket(g, 21, racket_y, tilt)
+        clips["idle"].append(sport_ball(g, 28, ball_y, "tennis", spin=index))
+
+    for index, (x, lift, hand_x, hand_y, tilt, ball_x, ball_y) in enumerate((
+        (12, 0, 19, 22, 22, 29, 15), (12, 0, 21, 20, 58, 26, 16), (13, 1, 23, 17, 110, 29, 19), (14, 2, 22, 15, 180, 29, 24),
+        (16, 0, 12, 20, -35, 3, 14), (16, 0, 10, 19, -65, 5, 17), (16, 1, 8, 17, -110, 3, 20), (14, 2, 9, 16, -175, 3, 24),
+    )):
+        flip = index >= 4
+        local_hand_x = 15 + (x - hand_x if flip else hand_x - x)
+        pose = ace_pose(arms=((7, 21), (local_hand_x, hand_y + lift)), stride=1 + index % 2, wag=index % 3 - 1)
+        g = sport_place(pose, x, 29 - lift, flip=flip, height=1 if lift else .95)
+        g = ace_racket(g, hand_x, hand_y, tilt)
+        stamp(g, ball_x - index % 4, ball_y - 3, [" SS", "S  ", " W "])
+        clips["running"].append(sport_ball(g, ball_x, ball_y, "tennis", spin=index))
+
+    for index, (ball_y, hand_y) in enumerate(((17, 21), (11, 19), (7, 17), (6, 17), (9, 18), (14, 20))):
+        pose = ace_pose("happy" if index in (2, 3) else "alert", arms=((7, hand_y), (23, 21)), wag=index % 2)
+        g = sport_place(pose, 14, height=1 + .02 * (index in (2, 3)))
+        g = ace_racket(g, 22, 21, 32)
+        g = sport_ball(g, 6, ball_y, "tennis", spin=index)
+        draw_bang(g, 26, 3)
+        clips["needs_input"].append(g)
+
+    for index, (x, lift, height) in enumerate(((13, 0, .94), (14, 2, 1), (15, 6, .89), (14, 5, .93), (14, 0, .83), (15, 2, .96), (15, 2, 1), (14, 0, .92))):
+        hand = ((24, 20), (22, 14), (22, 13), (24, 19), (23, 19), (24, 15), (23, 14), (23, 19))[index]
+        pose = ace_pose("happy", arms=((7, 17), (15 + hand[0] - x, round(29 + (hand[1] - (29 - lift)) / height))), stride=index % 2, wag=index % 3 - 1)
+        g = sport_place(pose, x, 29 - lift, height=height)
+        if index < 4:
+            g = ace_racket(g, *hand, (-42, 8, 98, 147)[index])
+            g = sport_ball(g, (25, 21, 26, 29)[index], (9, 4, 8, 21)[index], "tennis", spin=index)
+        else:
+            g = sport_trophy(g, hand[0] + 1, hand[1] - 2)
+        if index >= 2:
+            draw_sparkle_big(g, 5, 8 + index % 3)
+            draw_sparkle_small(g, 28, 7 - index % 3)
+        clips["ready"].append(g)
+
+    for index, (x, angle, height, ball_x, ball_y) in enumerate(((12, 5, 1, 18, 19), (12, 12, .94, 24, 22), (11, -14, .75, 21, 23), (11, -19, .54, 18, 25), (12, -11, .55, 19, 27), (12, 0, .81, 18, 26))):
+        g = new_grid()
+        offset = int(index == 1)
+        stamp(g, 23 - offset, 21, ["K      K", "KSSSSSSK", "KLWLWLWK", "KWLWLWLK", "KLWLWLWK", "K      K", "K      K"])
+        pose = ace_pose("dizzy", arms=((6, 22), (20, 20)))
+        g = composite(g, sport_place(pose, x, 28, height=height, angle=angle))
+        g = composite(g, sport_place(sport_racket((68, 83, 92, 105, 102, 86)[index]), 12 if index >= 2 else 18, 27 if index >= 2 else 22, pivot_y=15))
+        g = sport_ball(g, ball_x, ball_y, "tennis", spin=index)
+        if index >= 2:
+            draw_dizzy_halo(g, 11, 8 + index % 3, index % 2)
+        clips["blocked"].append(g)
+
+    for index, height in enumerate((.97, .92, .88, .92)):
+        pose = ace_pose("pant", arms=((7, 20), (22, 22)), wag=-1)
+        g = sport_place(pose, 13, height=height, angle=4)
+        g = ace_racket(g, 20, 21, 176)
+        draw_sweat_drop(g, 26, 9 + index)
+        clips["warning"].append(g)
+
+    for index, breath in enumerate((.61, .66, .69, .66)):
+        pose = ace_pose("sleep", arms=((9, 23), (19, 23)), wag=2, curl=True)
+        g = sport_place(pose, 14, 27, width=1.12, height=breath)
+        g = composite(g, sport_place(sport_racket(83), 18, 27, pivot_y=15))
+        sport_zs(g, index)
+        clips["sleeping"].append(g)
+
+
+def build_shred(clips: Dict[str, List[Grid]]) -> None:
+    for index, (x, height, tilt) in enumerate(((14, .96, -8), (15, 1, -4), (16, 1.04, 4), (16, .94, 8), (15, .97, 4), (14, 1.03, -4))):
+        pose = shred_pose("blink" if index == 3 else "alert", tail=index % 3 - 1)
+        g = sport_place(pose, x, 28, height=height, angle=tilt)
+        clips["idle"].append(sport_board(g, x, 28, tilt, spin=index))
+
+    for index, (x, lift, angle, tilt, side) in enumerate((
+        (14, 0, 5, 0, "top"), (15, 0, 10, -10, "top"), (15, 3, 4, -22, "edge"), (16, 6, -6, 15, "bottom"),
+        (17, 6, -4, 28, "bottom"), (17, 5, 3, -8, "edge"), (16, 2, 8, -14, "top"), (15, 0, 4, 0, "top"),
+    )):
+        g = new_grid()
+        sport_motion(g, 1, 23 - lift, index, dust=index == 7)
+        pose = shred_pose(arms=((6, 17 + index % 3), (24, 17 - index % 3)), tail=index % 2)
+        g = composite(g, sport_place(pose, x, 27 - lift, height=.87 if index in (1, 7) else .9 if index in (3, 4, 5) else 1, angle=angle))
+        clips["running"].append(sport_board(g, x, 28 - lift, tilt, side, index))
+
+    for index, (board_y, tilt, hand_y) in enumerate(((27, 0, 21), (26, -18, 20), (23, -53, 18), (21, -78, 17), (22, -64, 17), (25, -30, 19))):
+        pose = shred_pose("happy" if index in (2, 3, 4) else "alert", arms=((7, 20), (24, hand_y)), stride=1)
+        g = sport_place(pose, 12, 29, height=.94 if index < 2 else 1)
+        g = sport_board(g, 23 if index else 19, board_y, tilt, "bottom" if index in (2, 3, 4) else "top", index)
+        if index in (2, 3, 4):
+            stamp(g, 23, hand_y, ["FF", "DF"])
+        draw_bang(g, 26, 4)
+        clips["needs_input"].append(g)
+
+    for index, (x, lift, angle, tilt, side) in enumerate((
+        (14, 0, -5, 0, "top"), (14, 3, -12, -26, "top"), (15, 6, -18, -49, "edge"), (15, 8, 6, -20, "bottom"),
+        (16, 8, 18, 36, "bottom"), (17, 5, 12, 24, "edge"), (16, 0, 7, 0, "top"), (15, 0, -3, 0, "top"),
+    )):
+        pose = shred_pose("happy", arms=((6, 14 + index % 3), (24, 15)), tail=index % 2)
+        g = sport_place(pose, x, 27 - lift, height=.8 if index in (0, 3, 4, 6) else .91 if lift else .97, angle=angle)
+        g = sport_board(g, x, 28 - lift, tilt, side, index)
+        if index in (1, 2, 3, 4, 5, 6):
+            draw_sparkle_big(g, 25 + index % 3, 8 + index % 4)
+            draw_sparkle_small(g, 4 + index % 2, 18 - index % 4)
+        if index == 6:
+            sport_motion(g, 3, 27, index, dust=True)
+        clips["ready"].append(g)
+
+    for index, (x, y, angle, board_x, board_y, tilt) in enumerate(((14, 17, -12, 17, 26, 14), (13, 16, -45, 21, 22, 41), (12, 20, -111, 25, 20, 73), (12, 23, -179, 26, 20, 105), (12, 24, -24, 23, 26, 24), (13, 20, -6, 20, 27, 11))):
+        pose = shred_pose("dizzy", arms=((5, 18), (25, 18)), tail=1)
+        height = (.97, .83, .66, .55, .59, .81)[index]
+        g = sport_place(pose, x, y, height=height, width=.8 if index in (2, 3) else .9, angle=angle, pivot_y=18)
+        g = sport_board(g, board_x, board_y, tilt, "bottom", index)
+        if index in (0, 1):
+            draw_sparkle_big(g, 22, 10 + index)
+        else:
+            draw_dizzy_halo(g, 13, 8 + index % 3, index % 2)
+        clips["blocked"].append(g)
+
+    for index, tilt in enumerate((-9, -3, 9, 3)):
+        pose = shred_pose("pant", arms=((6, 13 + index), (24, 16 - index)), tail=index % 2)
+        g = sport_place(pose, 15, 27, height=.94, angle=-tilt)
+        g = sport_board(g, 15, 27, tilt, spin=index)
+        draw_sweat_drop(g, 26, 5 + index)
+        clips["warning"].append(g)
+
+    for index, breath in enumerate((.61, .66, .7, .66)):
+        pose = shred_pose("sleep", arms=((9, 23), (20, 23)), curl=True)
+        g = sport_board(new_grid(), 15, 28)
+        g = composite(g, sport_place(pose, 15, 27, width=1.08, height=breath))
+        sport_zs(g, index)
+        clips["sleeping"].append(g)
+
+
+SPORT_PETS = (
+    ("Dunk", "BASKETBALL BUNNY", build_dunk, "292037 FCF5FF FFD26F 85DDEF F294B3 E2CBF5 B294CB 34C9B1 197B83 F39B43 586881 F8E7FB"),
+    ("Kick", "SOCCER PENGUIN", build_kick, "1E243B FFF6E5 FFD169 86D7F3 F3A0AB 546B98 354568 4DE1CE 238E9B F5914A 637797 C5D8E8"),
+    ("Ace", "TENNIS SHIBA", build_ace, "372338 FFF9E9 E4EF72 79D6E9 F29296 F6AA61 C46A46 55CBA1 258F79 E2A447 65446D FFE4C2"),
+    ("Shred", "SKATEBOARD RACCOON", build_shred, "231F35 FFF5E9 FFD476 76E5D9 FA858E ADB5CC 63718F FFAD65 B5446F FFD39B 4D5375 E3DDEF"),
+)
+
+
 # ---------------------------------------------------------------------------
 # Manifest specs & generation
 # ---------------------------------------------------------------------------
@@ -1548,16 +2061,23 @@ EXPECTED_COUNTS = {
     "sleeping": 2,
 }
 
+SPORT_COUNTS = dict(zip(STATE_ORDER, (6, 8, 6, 8, 6, 4, 4)))
+SPORT_FPS = dict(zip(STATE_ORDER, (6, 12, 8, 10, 8, 5, 2)))
 
-def validate_palette(name: str, frames_by_state: Dict[str, List[Grid]], palette: Dict[str, RGBA]) -> None:
+
+def validate_palette(
+    name: str, frames_by_state: Dict[str, List[Grid]], palette: Dict[str, RGBA], counts: Dict[str, int],
+) -> None:
     used = set()
+    assert set(frames_by_state) == set(STATE_ORDER), f"{name} state mismatch"
     for state, frames in frames_by_state.items():
-        assert len(frames) == EXPECTED_COUNTS[state], f"{name}.{state} count mismatch"
+        assert len(frames) == counts[state], f"{name}.{state} count mismatch"
         for frame in frames:
             for row in frame:
                 for ch in row:
                     if ch != ".":
                         used.add(ch)
+    assert used <= palette.keys(), f"{name} has unknown colors: {used - palette.keys()}"
     assert len(used) <= 12, f"{name} uses {len(used)} colors (> 12): {used}"
 
 
@@ -1566,8 +2086,10 @@ def write_sprite_pet(
     pet_name: str,
     frames_by_state: Dict[str, List[Grid]],
     palette: Dict[str, RGBA],
+    counts: Dict[str, int] = EXPECTED_COUNTS,
+    fps: Dict[str, int] = STATE_FPS,
 ) -> None:
-    validate_palette(pet_id, frames_by_state, palette)
+    validate_palette(pet_id, frames_by_state, palette, counts)
     pet_dir = PETS_DIR / pet_id
     pet_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1580,7 +2102,7 @@ def write_sprite_pet(
         states_json[state] = {
             "frames": filename,
             "count": len(frames),
-            "fps": STATE_FPS[state],
+            "fps": fps[state],
             "loop": True,
         }
 
@@ -1658,6 +2180,7 @@ def write_tee_preview_txt() -> None:
 def write_preview_png(
     byte_states: Dict[str, List[Grid]],
     blob_states: Dict[str, List[Grid]],
+    sports: Sequence[Tuple[str, Dict[str, List[Grid]], Dict[str, RGBA]]],
 ) -> None:
     scale = 4
     cell = FRAME_W * scale  # 128
@@ -1679,7 +2202,8 @@ def write_preview_png(
     section_hdr_h = 36
     sprite_section_h = section_hdr_h + len(STATE_ORDER) * (cell + gap)
     tee_section_h = section_hdr_h + len(STATE_ORDER) * (tee_card_h + gap)
-    height = pad * 2 + sprite_section_h * 2 + tee_section_h + 24
+    roster_h = section_hdr_h + cell + 28
+    height = pad * 2 + roster_h + sprite_section_h * 2 + tee_section_h + 24
 
     bg = hex_to_rgba("#80848C")  # mid-grey background
     card_border = hex_to_rgba("#646870")
@@ -1690,6 +2214,15 @@ def write_preview_png(
 
     canvas = Canvas(width, height, bg)
     y = pad
+
+    canvas.fill_rect(pad, y, width - pad * 2, 28, hdr_bg)
+    canvas.draw_text(pad + 10, y + 7, "SPORTS PETS - SEE FULL CONTACT SHEETS", label_fg, scale=2)
+    roster_cell = (width - 2 * pad) // len(sports)
+    for index, (name, states, palette) in enumerate(sports):
+        center = pad + index * roster_cell + roster_cell // 2
+        canvas.blit_scaled(center - cell // 2, y + section_hdr_h, states["idle"][0], palette, scale)
+        canvas.draw_text(center - len(name) * 6, y + section_hdr_h + cell, name.upper(), label_fg, scale=2)
+    y += roster_h
 
     for title, states_dict, palette in (
         ("BYTE - PIXEL CAT (32X32 @ 4X)", byte_states, BYTE_PALETTE),
@@ -1749,6 +2282,29 @@ def write_preview_png(
     write_png(DOCS_DIR / "pets-preview.png", canvas.width, canvas.height, canvas.rows)
 
 
+def write_sport_preview(name: str, title: str, clips: Dict[str, List[Grid]], palette: Dict[str, RGBA]) -> None:
+    scale, pad, gap, label_w, header_h = 3, 16, 6, 156, 32
+    cell = FRAME_W * scale
+    cols = max(SPORT_COUNTS.values())
+    width = 2 * pad + label_w + cols * cell + (cols - 1) * gap
+    height = 2 * pad + header_h + len(STATE_ORDER) * (cell + gap) - gap
+    canvas = Canvas(width, height, hex_to_rgba("80848C"))
+    label_fg = hex_to_rgba("F5F7FA")
+    sub_fg = hex_to_rgba("E0E4EC")
+    border = hex_to_rgba("646870")
+    canvas.fill_rect(pad, pad, width - 2 * pad, 26, hex_to_rgba("383C46"))
+    canvas.draw_text(pad + 8, pad + 6, f"{name.upper()} - {title} (32X32 @ 3X)", label_fg)
+    for index, state in enumerate(STATE_ORDER):
+        y = pad + header_h + index * (cell + gap)
+        canvas.draw_text(pad + 4, y + 29, state.upper(), label_fg)
+        canvas.draw_text(pad + 4, y + 50, f"{SPORT_COUNTS[state]}F  {SPORT_FPS[state]}FPS", sub_fg)
+        for frame_index, frame in enumerate(clips[state]):
+            x = pad + label_w + frame_index * (cell + gap)
+            canvas.stroke_rect(x - 1, y - 1, cell + 2, cell + 2, border)
+            canvas.blit_scaled(x, y, frame, palette, scale)
+    write_png(DOCS_DIR / f"pets-preview-{name.lower()}.png", width, height, canvas.rows)
+
+
 def main() -> None:
     byte_states = {
         "idle": build_byte_idle(),
@@ -1773,8 +2329,17 @@ def main() -> None:
     write_sprite_pet("blob", "Blob", blob_states, BLOB_PALETTE)
     write_ascii_pet()
     write_tee_preview_txt()
-    write_preview_png(byte_states, blob_states)
-    print("Generated byte, blob, tee, docs/pets-preview.png, and docs/pets-preview-tee.txt")
+    sports = []
+    for name, title, build, colors in SPORT_PETS:
+        palette = {key: hex_to_rgba(color) for key, color in zip("KWYSRFDTUONL", colors.split())}
+        palette["."] = (0, 0, 0, 0)
+        clips: Dict[str, List[Grid]] = {state: [] for state in STATE_ORDER}
+        build(clips)
+        write_sprite_pet(name.lower(), name, clips, palette, SPORT_COUNTS, SPORT_FPS)
+        write_sport_preview(name, title, clips, palette)
+        sports.append((name, clips, palette))
+    write_preview_png(byte_states, blob_states, sports)
+    print("Generated all seven built-in pets and docs/pets-preview* sheets")
 
 
 if __name__ == "__main__":

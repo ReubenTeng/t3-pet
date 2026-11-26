@@ -4,6 +4,16 @@ A small animated pet that floats above your windows and shows the state of your 
 
 ![Pets](docs/pets-preview.png)
 
+## Built-in pets
+
+- **Byte:** pixel cat.
+- **Blob:** pixel slime.
+- **Tee:** ASCII creature.
+- **Dunk:** [basketball bunny](docs/pets-preview-dunk.png).
+- **Kick:** [soccer penguin](docs/pets-preview-kick.png).
+- **Ace:** [tennis shiba](docs/pets-preview-ace.png).
+- **Shred:** [skateboard raccoon](docs/pets-preview-shred.png).
+
 ## What it shows
 
 The pet shows the most important state of all your threads:
