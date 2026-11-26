@@ -32,6 +32,7 @@ my-cat/
   blocked.png
   warning.png
   sleeping.png
+  walk.png
 ```
 
 ASCII pet example:
@@ -66,7 +67,8 @@ my-term/
     "ready":       { "frames": "ready.png",       "count": 6, "fps": 10, "loop": true },
     "blocked":     { "frames": "blocked.png",     "count": 2, "fps": 3,  "loop": true },
     "warning":     { "frames": "warning.png",     "count": 2, "fps": 4,  "loop": true },
-    "sleeping":    { "frames": "sleeping.png",    "count": 2, "fps": 2,  "loop": true }
+    "sleeping":    { "frames": "sleeping.png",    "count": 2, "fps": 2,  "loop": true },
+    "walk":        { "frames": "walk.png",        "count": 6, "fps": 10, "loop": true }
   }
 }
 ```
@@ -126,6 +128,7 @@ my-term/
 - **Design tips:**
   - Add a **1 px dark outline** around the entire silhouette and floating icons (`!`, sweat drops, sparkles, `zZz`) so the pet stays readable on both light and dark desktop wallpapers.
   - Keep palettes compact (12 colors or fewer) for crisp pixel-art contrast.
+  - For the optional `walk` clip, draw the pet from the side, facing right. T3 Pet mirrors the frames when the pet moves left. Do not add text that reads backward in the mirror image.
 
 ## ASCII Rules (`kind: "ascii"`)
 
@@ -160,6 +163,7 @@ T3 Pet recognizes the following state keys:
 | `blocked` | A run failed or the T3 data source returned an error. |
 | `warning` | Usage plan limit is at 90% or higher (played periodically as an alert). |
 | `sleeping` | T3 Code is not running. |
+| `walk` | Optional sprite clip for movement across the desktop. |
 | `enter` | Optional one-shot transition clip played when switching states (`"loop": false`). |
 
 Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls back as follows:
@@ -172,6 +176,7 @@ Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls b
 | `blocked` | `idle` |
 | `sleeping` | `idle` |
 | `running` | `idle` |
+| `walk` | `idle` |
 | `enter` | Cuts directly to the target state |
 
 > If macOS **Reduce Motion** is enabled, T3 Pet renders frame `0` of the active state without animating.

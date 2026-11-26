@@ -895,6 +895,9 @@ def make_slime_body(
     if eye_style == "open":
         stamp(g, ex_l, fy, ["WK", "KK"])
         stamp(g, ex_r, fy, ["WK", "KK"])
+    elif eye_style == "profile":
+        stamp(g, fx + 1, fy - 1, ["WK", "KK", " K"])
+        stamp(g, fx - 2, fy + 1, ["PP"])
     elif eye_style == "wide":
         stamp(g, ex_l, fy - 1, ["WK", "KK", "KK"])
         stamp(g, ex_r, fy - 1, ["WK", "KK", "KK"])
@@ -1714,7 +1717,7 @@ def shred_pose(mood: str = "alert", arms=((7, 21), (23, 21)), tail=0, tuck=0) ->
     return g
 
 
-def sport_ball(g: Grid, x: int, y: int, kind: str, shape: str = "round", spin: int = 0) -> Grid:
+def sport_ball(g: Grid, x: int, y: int, kind: str, shape: str = "round", spin: int = 0, *, outline: bool = True) -> Grid:
     if kind == "basket":
         art = [" YOO ", "OYOKO", "OOOOK", "KKKKO", " OOU "] if spin % 2 else [" YKO ", "OYOKO", "KKKKO", "OKOOU", " OKU "]
         if shape == "flat":
@@ -1730,7 +1733,8 @@ def sport_ball(g: Grid, x: int, y: int, kind: str, shape: str = "round", spin: i
     width, height = len(art[0]), len(art)
     left = min(max(x - width // 2, 2), FRAME_W - 2 - width)
     top = min(max(y - height // 2, 2), FRAME_H - 2 - height)
-    return sport_layer(g, left, top, art)
+    ball = sport_art(left, top, art)
+    return composite(g, add_outline(ball) if outline else ball)
 
 
 def sport_hoop(sway: int = 0) -> Grid:
@@ -1802,6 +1806,7 @@ def sport_sleep(g: Grid, x: int, base: int, art: Sequence[str], phase: int, ches
 
 
 def build_dunk(clips: Dict[str, List[Grid]]) -> None:
+    clips["walk"] = build_dunk_walk()
     for index, (ball_y, shape, bob, squash) in enumerate((
         (20, "round", -1, 1.02), (23, "tall", 0, 1), (26, "tall", 0, .96),
         (27, "flat", 0, .91), (24, "tall", -1, 1), (21, "round", -1, 1.02),
@@ -1884,6 +1889,7 @@ def kick_slide(x: int, y: int, dizzy: bool, rise: int = 0) -> Grid:
 
 
 def build_kick(clips: Dict[str, List[Grid]]) -> None:
+    clips["walk"] = build_kick_walk()
     for index, (ball_y, toe, bob) in enumerate(((21, 24, 0), (17, 24, -1), (15, 25, -1), (17, 26, 0), (21, 27, 0), (24, 26, 0))):
         pose = kick_pose("blink" if index == 5 else "alert", arms=((7, 21), (23, 17 + index % 2)), feet=((11, 27), (23, toe)))
         height = 1.06 if index in (1, 2) else .94 if index == 5 else 1
@@ -1966,6 +1972,7 @@ def ace_slump(x: int, bottom: int) -> Grid:
 
 
 def build_ace(clips: Dict[str, List[Grid]]) -> None:
+    clips["walk"] = build_ace_walk()
     for index, (ball_y, racket_y, height) in enumerate(((16, 20, .96), (13, 19, 1), (11, 18, 1.04), (12, 18, 1.04), (15, 19, 1), (18, 20, .96))):
         pose = ace_pose("blink" if index == 5 else "alert", arms=((8, 22), (23, racket_y)), wag=index % 3 - 1, tuck=True)
         g = sport_place(pose, 12, height=height, width=1 / height)
@@ -2081,6 +2088,7 @@ def shred_ride(pose: Grid, x: int, lift: int, height: float, lean: int, tilt: in
 
 
 def build_shred(clips: Dict[str, List[Grid]]) -> None:
+    clips["walk"] = build_shred_walk()
     for index, (x, height, tilt) in enumerate(((14, .96, -8), (15, 1, -4), (16, 1.04, 4), (16, .94, 8), (15, .97, 4), (14, 1.03, -4))):
         pose = shred_pose("blink" if index == 3 else "alert", tail=index % 3 - 1)
         clips["idle"].append(shred_ride(pose, x, 0, height, tilt, tilt, "top", index))
@@ -2152,6 +2160,169 @@ def build_shred(clips: Dict[str, List[Grid]]) -> None:
         ], index, 3))
 
 
+WALK_BOB = (0, -1, -2, 0, -1, -2)
+WALK_STEPS = ((4, 0), (2, 0), (0, 0), (-3, 0), (-1, 2), (1, 3))
+
+
+def walk_foot(x: int, phase: int) -> Tuple[int, int]:
+    stride, lift = WALK_STEPS[phase % len(WALK_STEPS)]
+    return x + stride, 28 - lift
+
+
+def build_byte_walk() -> List[Grid]:
+    frames = []
+    for phase, bob in enumerate(WALK_BOB):
+        frame = new_grid()
+        tail_y = (13, 11, 10, 11, 13, 14)[phase]
+        tail_x = (3, 3, 4, 4, 3, 3)[phase]
+        sport_line(frame, (tail_x + 1, tail_y + 2), (tail_x + 1, 18 + bob), "D")
+        sport_line(frame, (tail_x + 1, 18 + bob), (8, 22 + bob), "O")
+        sport_line(frame, (tail_x + 2, 18 + bob), (8, 21 + bob), "D")
+        stamp(frame, tail_x, tail_y, [" WW", "WWW", "OO ", "DD "])
+        for hip, offset in ((10, 3), (18, 0)):
+            foot_x, foot_y = walk_foot(hip, phase + offset)
+            sport_arm(frame, (hip, 23 + bob), (foot_x, foot_y), "D", 1.3)
+            stamp(frame, foot_x, foot_y, ["LL"])
+        sport_dot(frame, 13, 21 + bob, 7 if bob == 0 else 6.5, 4 if bob == 0 else 4.5, "O")
+        sport_dot(frame, 14, 23 + bob, 5.5, 2.2, "L")
+        stamp(frame, 8, 18 + bob, [" D D", " D D", "  D "])
+        for hip, offset in ((10, 0), (18, 3)):
+            foot_x, foot_y = walk_foot(hip, phase + offset)
+            sport_arm(frame, (hip, 23 + bob), (foot_x, foot_y), "O", 1.3)
+            stamp(frame, foot_x, foot_y, ["WW"])
+        stamp(frame, 16, 8 + bob, [
+            " O     D", "OPO   DPD", "OPOO LDDD", "OOOOLOLLLO", " LODOOOODOO",
+            " OOOOOOOOOO", " OODOOOKWOO", " DOOOOOKKOO", " OOOOOOEEWOP",
+            "  OOOWWWWWWW", "  DOWWWWWKK", "   OWWWWW", "   BBBBB", "     Y",
+        ])
+        frames.append(add_outline(frame))
+    return frames
+
+
+def build_blob_walk() -> List[Grid]:
+    return [
+        make_slime_body(cx, bottom, rx, ry, tilt, eye_style="profile", blush=False, eye_dx=3)
+        for cx, bottom, rx, ry, tilt in (
+            (16, 28, 10.5, 8.8, 2), (15.5, 28, 9.5, 10.0, 3), (16, 26, 8.8, 11.2, 3),
+            (17, 25, 8.6, 11.5, 2), (17.5, 26, 9.0, 10.6, 1), (17, 27, 9.8, 9.4, 1),
+        )
+    ]
+
+
+def build_dunk_walk() -> List[Grid]:
+    frames = []
+    for phase, bob in enumerate(WALK_BOB):
+        frame = new_grid()
+        sport_dot(frame, 7, 23 + bob, 2.4, 2.4, "W")
+        sport_arm(frame, (12, 21 + bob), (8 + (phase + 2) % 3, 22 + bob), "D", 1.6)
+        sport_arm(frame, (13, 24 + bob), walk_foot(13, phase + 3), "D", 1.7)
+        sport_dot(frame, 13, 22 + bob, 5.4 if bob == 0 else 4.8, 4.3 if bob == 0 else 4.8, "U")
+        stamp(frame, 10, 20 + bob, [" TTTTT ", "TTTWTTT", "TTWWWTT", "TTTWTT ", " UTTTU "])
+        foot_x, foot_y = walk_foot(13, phase)
+        sport_arm(frame, (13, 24 + bob), (foot_x, foot_y), "F", 1.6)
+        stamp(frame, foot_x, foot_y, ["LLL"])
+        ear_y = 5 + bob + (0, 1, 1, 0, -1, -1)[phase]
+        stamp(frame, 9, ear_y, ["      DD", "     DRD", "    DRRD", "   DDRD", "   DDD"])
+        stamp(frame, 7, 4 + bob, [" FF", "FRF", "FRRF", " FRRF", "  FRRF", "   FRRF", "    FFF"])
+        sport_dot(frame, 14, 14 + bob, 7.1, 6.1, "F")
+        stamp(frame, 9, 10 + bob, [" LL", "L"])
+        stamp(frame, 15, 12 + bob, ["   WK", "   KK", "   KK", " LLLLLLR", "RLLLLLLL", " LLLLKL", "  LLLL"])
+        hand_x, hand_y = ((23, 17), (24, 19), (23, 21), (22, 22), (22, 20), (23, 17))[phase]
+        sport_arm(frame, (17, 21 + bob), (hand_x, hand_y), "F", 1.6)
+        put(frame, hand_x, hand_y - 1, "L")
+        ball_x, ball_y, shape = (
+            (26, 20, "round"), (26, 23, "tall"), (27, 26, "tall"),
+            (26, 28, "flat"), (25, 25, "tall"), (25, 22, "round"),
+        )[phase]
+        frames.append(add_outline(sport_ball(frame, ball_x, ball_y, "basket", shape, phase, outline=False)))
+    return frames
+
+
+def build_kick_walk() -> List[Grid]:
+    frames = []
+    for phase, bob in enumerate(WALK_BOB):
+        frame = new_grid()
+        for foot_phase, color in ((phase + 3, "O"), (phase, "Y")):
+            foot_x, foot_y = walk_foot(15, foot_phase)
+            if color == "Y" and phase == 0:
+                foot_x += 1
+            stamp(frame, foot_x - 1, foot_y - 1, [f" {color}O", f"{color}OOO", " OO"])
+        rock = (1, 1, 0, -1, -1, 0)[phase]
+        sport_dot(frame, 13 + rock, 19 + bob, 7.6 if bob == 0 else 7.1, 8 if bob == 0 else 8.5, "D")
+        sport_dot(frame, 12 + rock, 17 + bob, 6.8, 7.8, "F")
+        sport_dot(frame, 15 + rock, 13 + bob, 6.4, 5.5, "F")
+        sport_dot(frame, 17 + rock, 19 + bob, 4.7, 6.5, "L")
+        sport_dot(frame, 18 + rock, 18 + bob, 3.7, 5, "W")
+        stamp(frame, 10 + rock, 8 + bob, [" FLL", "LLLF"])
+        stamp(frame, 17 + rock, 11 + bob, ["  LL", " WKW", " WKKW", " WW YY", " R  YOOO", "    OKO"])
+        stamp(frame, 13, 23 + bob, ["  TTTTU", " TTTUU"])
+        wing_x = (10, 9, 8, 7, 8, 9)[phase]
+        sport_arm(frame, (12, 18 + bob), (wing_x, 22 + bob), "D", 1.5)
+        put(frame, wing_x, 21 + bob, "F")
+        ball_x = (25, 26, 27, 26, 25, 24)[phase]
+        frames.append(add_outline(sport_ball(frame, ball_x, 27, "soccer", spin=phase // 2, outline=False)))
+    return frames
+
+
+def build_ace_walk() -> List[Grid]:
+    frames = []
+    for phase, bob in enumerate(WALK_BOB):
+        frame = new_grid()
+        wag = (0, -1, -2, -1, 0, 1)[phase]
+        stamp(frame, 3, 15 + wag, [" LLLF", "LFFFDF", "FD  DD", "FFD  D", " FDDFF", "  FFFFFF", "    DDFF"])
+        sport_arm(frame, (12, 24 + bob), walk_foot(12, phase + 3), "D", 1.6)
+        sport_dot(frame, 13, 22 + bob, 5.9 if bob == 0 else 5.4, 4.5 if bob == 0 else 5, "F")
+        sport_dot(frame, 16, 23 + bob, 3.4, 3.4, "L")
+        foot_x, foot_y = walk_foot(13, phase)
+        sport_arm(frame, (14, 24 + bob), (foot_x, foot_y), "F", 1.6)
+        stamp(frame, foot_x, foot_y, ["LL"])
+        stamp(frame, 14, 6 + bob, [
+            "  F     D", " FRF   DRD", " FRRF DFRD", " FFFFDFFFD", " FFFFFFFFFF",
+            "TTTTTTTTTTTU", "USTTTTTTTTUU", "FFFFFFFFFFFF", " FFFFLFFWKFL",
+            " FFFLLLLKKFL", " DLLLLLLLLFLKK", "  DLLLLLLLLLLK", "   DLLLLLLKL", "    DLLLLLL",
+        ])
+        racket_y = 5 + bob + (0, 0, 1, 1, 0, -1)[phase]
+        stamp(frame, 6, racket_y, [" TTT", "TWLWT", "TLWLT", "TWLWT", " TTTTU"])
+        sport_line(frame, (10, racket_y + 4), (19, 19 + bob), "U")
+        sport_line(frame, (16, 16 + bob), (20, 20 + bob), "O")
+        sport_arm(frame, (16, 23 + bob), (19, 20 + bob), "F", 1.5)
+        put(frame, 19, 19 + bob, "L")
+        frames.append(add_outline(frame))
+    return frames
+
+
+def build_shred_walk() -> List[Grid]:
+    frames = []
+    for phase, (hip_x, bob, push_x, push_y) in enumerate((
+        (17, 0, 14, 25), (16, 1, 9, 28), (15, 0, 5, 28),
+        (16, -1, 7, 26), (17, -1, 10, 23), (18, -1, 13, 24),
+    )):
+        frame = new_grid()
+        stamp(frame, 11, 25, ["S                S", "SSSSSSSSSSSSSSSSSS", "WWWWWWWWWWWWWWWWWW"])
+        for wheel_x in (14, 24):
+            stamp(frame, wheel_x, 28, ["DWD" if phase % 2 else "WDD", " NN"])
+        stamp(frame, hip_x - 13, 15 + bob, [
+            " FFF", "FDLDF", "FDDLDF", " FLLDDF", "  FDDDFFF", "   FLLDDFF", "    FDDDFFF", "      FFF",
+        ])
+        sport_arm(frame, (hip_x, 22 + bob), (push_x, push_y), "D", 1.4)
+        stamp(frame, push_x - 1, push_y, ["DFF"])
+        sport_arm(frame, (hip_x + 2, 22 + bob), (21, 25), "F", 1.5)
+        stamp(frame, 20, 25, ["LLL"])
+        sport_dot(frame, hip_x, 20 + bob, 5.6 if bob >= 0 else 5, 4 if bob >= 0 else 4.5, "F")
+        sport_dot(frame, hip_x + 2, 21 + bob, 3.3, 2.6, "L")
+        stamp(frame, hip_x - 5, 5 + bob, [
+            "   OOOO", "  OTTTTTU", " DTTTTTTUU", "DRDTTTTTTUUUU", "DDFUUUUUTTTTTT",
+            "FFFFFFFFFFFF", " FFFNNNNFFFF", " FFNNNNNNWKF", " DFFNNNNNKKL", "  FLLNNRLLLLKK",
+            "  DLLLLLLLLLLK", "   DLLLLLLLL", "    DDDDDD",
+        ])
+        hand_x = hip_x + (8, 8, 7, 7, 8, 8)[phase]
+        hand_y = (20, 21, 19, 18, 18, 19)[phase] + bob
+        sport_arm(frame, (hip_x + 3, 19 + bob), (hand_x, hand_y), "F", 1.6)
+        put(frame, hand_x, hand_y - 1, "L")
+        frames.append(add_outline(frame))
+    return frames
+
+
 SPORT_PETS = (
     ("Dunk", "BASKETBALL BUNNY", build_dunk, "292037 FCF5FF FFD26F 85DDEF F294B3 E2CBF5 B294CB 34C9B1 197B83 F39B43 586881 F8E7FB"),
     ("Kick", "SOCCER PENGUIN", build_kick, "1E243B FFF6E5 FFD169 86D7F3 F3A0AB 546B98 354568 4DE1CE 238E9B F5914A 637797 C5D8E8"),
@@ -2173,6 +2344,8 @@ STATE_ORDER = [
     "warning",
     "sleeping",
 ]
+SPRITE_STATE_ORDER = [*STATE_ORDER, "walk"]
+WALK_FPS = 10
 
 STATE_FPS = {
     "idle": 4,
@@ -2182,6 +2355,7 @@ STATE_FPS = {
     "blocked": 3,
     "warning": 4,
     "sleeping": 2,
+    "walk": WALK_FPS,
 }
 
 EXPECTED_COUNTS = {
@@ -2192,20 +2366,25 @@ EXPECTED_COUNTS = {
     "blocked": 2,
     "warning": 2,
     "sleeping": 2,
+    "walk": 6,
 }
 
-SPORT_COUNTS = dict(zip(STATE_ORDER, (6, 8, 6, 8, 6, 4, 4)))
-SPORT_FPS = dict(zip(STATE_ORDER, (6, 12, 8, 10, 8, 5, 2)))
+SPORT_COUNTS = dict(zip(STATE_ORDER, (6, 8, 6, 8, 6, 4, 4)), walk=EXPECTED_COUNTS["walk"])
+SPORT_FPS = dict(zip(STATE_ORDER, (6, 12, 8, 10, 8, 5, 2)), walk=WALK_FPS)
 
 
 def validate_palette(
     name: str, frames_by_state: Dict[str, List[Grid]], palette: Dict[str, RGBA], counts: Dict[str, int],
 ) -> None:
     used = set()
-    assert set(frames_by_state) == set(STATE_ORDER), f"{name} state mismatch"
+    assert set(frames_by_state) == set(SPRITE_STATE_ORDER), f"{name} state mismatch"
     for state, frames in frames_by_state.items():
         assert len(frames) == counts[state], f"{name}.{state} count mismatch"
-        for frame in frames:
+        for index, frame in enumerate(frames):
+            if state == "walk":
+                assert all(row[0] == row[-1] == "." for row in frame) and all(
+                    pixel == "." for pixel in frame[0] + frame[-1]
+                ), (name, state, index)
             for row in frame:
                 for ch in row:
                     if ch != ".":
@@ -2227,7 +2406,7 @@ def write_sprite_pet(
     pet_dir.mkdir(parents=True, exist_ok=True)
 
     states_json: Dict[str, object] = {}
-    for state in STATE_ORDER:
+    for state in SPRITE_STATE_ORDER:
         frames = frames_by_state[state]
         w, h, rows = render_strip(frames, palette)
         filename = f"{state}.png"
@@ -2333,7 +2512,7 @@ def write_preview_png(
 
     width = pad * 2 + label_w + max_cols * cell + (max_cols - 1) * gap
     section_hdr_h = 36
-    sprite_section_h = section_hdr_h + len(STATE_ORDER) * (cell + gap)
+    sprite_section_h = section_hdr_h + len(SPRITE_STATE_ORDER) * (cell + gap)
     tee_section_h = section_hdr_h + len(STATE_ORDER) * (tee_card_h + gap)
     roster_h = section_hdr_h + cell + 28
     height = pad * 2 + roster_h + sprite_section_h * 2 + tee_section_h + 24
@@ -2364,7 +2543,7 @@ def write_preview_png(
         canvas.fill_rect(pad, y, width - pad * 2, 28, hdr_bg)
         canvas.draw_text(pad + 10, y + 7, title, label_fg, scale=2)
         y += section_hdr_h
-        for state in STATE_ORDER:
+        for state in SPRITE_STATE_ORDER:
             frames = states_dict[state]
             canvas.draw_text(pad + 4, y + 44, state.upper(), label_fg, scale=2)
             canvas.draw_text(
@@ -2420,14 +2599,14 @@ def write_sport_preview(name: str, title: str, clips: Dict[str, List[Grid]], pal
     cell = FRAME_W * scale
     cols = max(SPORT_COUNTS.values())
     width = 2 * pad + label_w + cols * cell + (cols - 1) * gap
-    height = 2 * pad + header_h + len(STATE_ORDER) * (cell + gap) - gap
+    height = 2 * pad + header_h + len(SPRITE_STATE_ORDER) * (cell + gap) - gap
     canvas = Canvas(width, height, hex_to_rgba("80848C"))
     label_fg = hex_to_rgba("F5F7FA")
     sub_fg = hex_to_rgba("E0E4EC")
     border = hex_to_rgba("646870")
     canvas.fill_rect(pad, pad, width - 2 * pad, 26, hex_to_rgba("383C46"))
     canvas.draw_text(pad + 8, pad + 6, f"{name.upper()} - {title} (32X32 @ 3X)", label_fg)
-    for index, state in enumerate(STATE_ORDER):
+    for index, state in enumerate(SPRITE_STATE_ORDER):
         y = pad + header_h + index * (cell + gap)
         canvas.draw_text(pad + 4, y + 29, state.upper(), label_fg)
         canvas.draw_text(pad + 4, y + 50, f"{SPORT_COUNTS[state]}F  {SPORT_FPS[state]}FPS", sub_fg)
@@ -2447,6 +2626,7 @@ def main() -> None:
         "blocked": build_byte_blocked(),
         "warning": build_byte_warning(),
         "sleeping": build_byte_sleeping(),
+        "walk": build_byte_walk(),
     }
     blob_states = {
         "idle": build_blob_idle(),
@@ -2456,6 +2636,7 @@ def main() -> None:
         "blocked": build_blob_blocked(),
         "warning": build_blob_warning(),
         "sleeping": build_blob_sleeping(),
+        "walk": build_blob_walk(),
     }
 
     write_sprite_pet("byte", "Byte", byte_states, BYTE_PALETTE)
@@ -2466,10 +2647,10 @@ def main() -> None:
     for name, title, build, colors in SPORT_PETS:
         palette = {key: hex_to_rgba(color) for key, color in zip("KWYSRFDTUONL", colors.split())}
         palette["."] = (0, 0, 0, 0)
-        clips: Dict[str, List[Grid]] = {state: [] for state in STATE_ORDER}
+        clips: Dict[str, List[Grid]] = {state: [] for state in SPRITE_STATE_ORDER}
         build(clips)
-        for state, frames in clips.items():
-            for index, frame in enumerate(frames):
+        for state in STATE_ORDER:
+            for index, frame in enumerate(clips[state]):
                 assert all(row[0] == row[-1] == "." for row in frame) and all(
                     pixel == "." for pixel in frame[0] + frame[-1]
                 ), (name, state, index)
