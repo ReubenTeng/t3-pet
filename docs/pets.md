@@ -189,7 +189,7 @@ Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls b
 ## Stunts and Friend Visits
 
 - During Wander, the pet can play a stunt every 20–40 seconds. With more than one stunt, it does not play the same one twice in a row. For sprite art, draw `travel` stunts facing right. T3 Pet mirrors them when the pet faces left.
-- During Wander, another pet can visit every 3–5 minutes. The pets chase, fight, dance, or give each other a high-five. When a pet has no `fight` or `dance` clip, it uses `walk` or `ready`, respectively. If those clips are missing, it uses `idle`.
+- During Wander, another pet can visit every 3–5 minutes. The pets chase, fight, dance, or give each other a high-five. You can also right-click the pet and select **Call a Friend** to start a random or specific scene in any state. When a pet has no `fight` or `dance` clip, it uses `walk` or `ready`, respectively. If those clips are missing, it uses `idle`.
 - Put the feet at the same height in each standing clip. T3 Pet uses the first `idle` frame to align pets of different sizes.
 
 ![Friend effects: dust, sparks, and hearts](../Sources/T3Pet/Resources/FriendEffects.png)

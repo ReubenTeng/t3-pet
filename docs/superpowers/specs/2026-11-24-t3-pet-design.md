@@ -115,12 +115,12 @@ Each limit shows: provider, window name (5-hour / weekly), percent bar, reset ti
 - Borderless, transparent, non-activating `NSPanel` (`.nonactivatingPanel`), level `.floating` or higher, `collectionBehavior` = `.canJoinAllSpaces`, `.fullScreenAuxiliary`, `.stationary`.
 - Clicks pass through transparent pixels. Only the pet sprite and its badge take clicks.
 - Drag to move. The pet saves its position after a drop. At the end of a walk, it saves at most once every 30 seconds. It also saves any unsaved movement when it leaves Running. If its screen is gone, move it to the bottom right of the main screen.
-- No Dock icon (`LSUIElement`). The paw menu includes Wander, Friend Visits, and Call a Friend Now.
+- No Dock icon (`LSUIElement`). The paw menu includes Wander and Friend Visits.
 
 ### Interaction (parity with Codex where it fits a read-only pet)
 
 - Hover or click: open the tray next to the pet. Click outside or Escape: close it.
-- Right-click: menu with Hide pet, Choose pet, Pet size, Wander, and Friend Visits.
+- Right-click: menu with Hide pet, Choose pet, Pet size, Wander, Friend Visits, and a Call a Friend submenu (Surprise Me, Chase, Fight, Dance-Off, High-Five).
 - Wander: the pet walks only in Running. The first walk can start about one second after the pet enters Running. The pet rests for 0.5 to 2 seconds between walks. When it leaves Running, it stops at once and plays the new state clip in place.
 - The pet stays on the current screen. When the pointer comes near, the pet stops for 2 to 4 seconds before it tries again. A drop stops walks for two minutes. A thread that needs input stops the walk and starts the wave.
 - While a thread runs, the pet shows `walk` during a trip and `running` at rest. If there is no `walk` clip, the pet shows `running` during the trip too.
@@ -135,7 +135,7 @@ Each limit shows: provider, window name (5-hour / weekly), percent bar, reset ti
 - **Visits:** after 3–5 minutes of eligible Wander, select a random other pet from the full library. If there is no other pet, do not schedule a visit. Start at the nearest edge with a clear path on the same display. The other pet uses a click-through panel at the main pet's level and its own scale. Align the pets at the ground line of their first `idle` frame.
 - **Scenes:** chase (one lap each as leader), fight (two seconds of dust and stars, then `blocked`), dance-off (take turns, then both cheer), and high-five (walk, wave, spark, then cheer). A scene takes eight seconds, not including entry and exit. The friend goes off-screen, then its panel closes.
 - **Stop rules:** stop at once on a state change out of Running, drag, an open tray, a warning, full-screen, or a display change. When Wander is off, stop all motion. When Friend Visits is off, stop a visit. If the pointer or a front-app window blocks a visit, close the friend panel at once. If a thread needs input, the main pet waves in place.
-- **Test control:** Call a Friend Now can start a visit in any state. Both toggles must be on. The visit stops on the next state change or if another stop rule applies.
+- **Manual visits:** right-click **Call a Friend** can start a random or chosen scene with another pet in any state, ignoring the post-drop pause. It does nothing while dragging, while full-screen, or if a visit is already playing. The visit stops on the next state change or if another stop rule applies.
 - **Timing:** `T3PetCore` plans schedules, paths, and scene poses. AppKit uses one-shot timers between trips and a frame timer only during active motion. There is no motion timer when idle.
 
 ### Tray

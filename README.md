@@ -65,7 +65,7 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 - **Move the pet:** drag it. The pet saves its position and stays there for two minutes.
 - **Let the pet walk:** with **Wander** on, the pet can start walking about one second after it enters Running. It rests for 0.5 to 2 seconds between walks. If the pointer comes near, it stops for 2 to 4 seconds before it tries again.
 - **Window avoidance:** the pet looks for a destination outside the front app's windows. If no candidate is clear, it uses the one with the least overlap. A maximized window does not stop a walk. A full-screen window does.
-- **Let a friend visit:** with **Wander** and **Friend Visits** on, another pet can visit every 3 to 5 minutes while an agent works. The friend can come from your own pets or from the built-in pets. Use **Call a Friend Now** in the paw menu to test a visit in any state. Both pets need a clear path.
+- **Let a friend visit:** with **Wander** and **Friend Visits** on, another pet can visit every 3 to 5 minutes while an agent works. The friend can come from your own pets or from the built-in pets. To call a friend at any time in any state, right-click the pet and select **Call a Friend** (**Surprise Me**, **Chase**, **Fight**, **Dance-Off**, or **High-Five**). Both pets need a clear path.
 - **Keep the pet in one place:** turn off **Wander** in the paw menu. With macOS Reduce Motion on, **Wander** is off by default.
 - **Change the pet or its size:** use the paw menu, or right-click the pet.
 - **Notifications:** select **Notify When Input Needed** in the paw menu to get a notification when a thread starts to wait for you.
