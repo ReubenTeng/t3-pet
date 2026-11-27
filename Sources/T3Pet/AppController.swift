@@ -255,10 +255,12 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         panel.wanderer.update()
     }
 
-    func callFriendNow() {
+    func callFriend(scene: FriendScene?) {
         cancelHoverTimer()
         tray.dismiss()
-        panel.wanderer.callFriend()
+        DispatchQueue.main.async { [weak self] in
+            self?.panel.wanderer.callFriend(scene: scene)
+        }
     }
 
     func toggleNotifications() {

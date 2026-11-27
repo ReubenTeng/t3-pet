@@ -26,4 +26,21 @@ struct PetViewMotionTests {
         #expect((sprite.contents as AnyObject?) === wave)
         #expect(!view.allowsWandering)
     }
+
+    @MainActor @Test func friendViewDoesNotScheduleIdleSleepTimer() throws {
+        let library = PetLibrary(builtInDir: motionFixtures, userDir: motionFixtures.appendingPathComponent("absent"))
+        let pet = try #require(library.reload().pets.first)
+        let mainView = PetView(frame: CGRect(x: 0, y: 0, width: 96, height: 84))
+        let friendView = PetView(frame: CGRect(x: 0, y: 0, width: 96, height: 84), allowsIdleSleep: false)
+        mainView.setPet(pet)
+        friendView.setPet(pet)
+        mainView.setRunning(true)
+        friendView.setRunning(true)
+        defer {
+            mainView.setRunning(false)
+            friendView.setRunning(false)
+        }
+        #expect(mainView.hasTransitionTimer)
+        #expect(!friendView.hasTransitionTimer)
+    }
 }

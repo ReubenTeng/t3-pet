@@ -25,8 +25,7 @@ public struct MotionEligibility: Sendable {
         self.runningClip = runningClip
     }
 
-    private var motionBlock: String? {
-        if !wandering { return "Wander is off" }
+    private var sharedBlock: String? {
         if !visible { return "pet is hidden" }
         if interacting { return "pet interaction or tray is active" }
         if warning { return "limit warning is active" }
@@ -36,22 +35,24 @@ public struct MotionEligibility: Sendable {
     }
 
     package var wanderBlock: String? {
-        if let motionBlock { return motionBlock }
+        if !wandering { return "Wander is off" }
+        if let sharedBlock { return sharedBlock }
         if state != .running { return "pet state is \(state)" }
         return runningClip ? nil : "running clip is not active"
     }
 
-    package func visitBlock(debugState: ThreadState? = nil) -> String? {
-        if let motionBlock { return motionBlock }
+    package func visitBlock(manualState: ThreadState? = nil) -> String? {
+        if let sharedBlock { return sharedBlock }
+        if let manualState { return state == manualState ? nil : "pet state changed" }
+        if !wandering { return "Wander is off" }
         if !visits { return "Friend Visits is off" }
-        if let debugState { return state == debugState ? nil : "pet state changed" }
         return wanderBlock
     }
 
     public var allowsWander: Bool { wanderBlock == nil }
 
-    public func allowsVisit(debugState: ThreadState? = nil) -> Bool {
-        visitBlock(debugState: debugState) == nil
+    public func allowsVisit(manualState: ThreadState? = nil) -> Bool {
+        visitBlock(manualState: manualState) == nil
     }
 }
 
@@ -70,6 +71,14 @@ public struct MotionSchedule: Sendable {
         else if visitAt == nil { visitAt = time + Double.random(in: 180...300, using: &random) }
     }
 
+    public func isStuntDue(at time: TimeInterval) -> Bool {
+        stuntAt.map { time >= $0 } ?? false
+    }
+
+    public func isVisitDue(at time: TimeInterval) -> Bool {
+        visitAt.map { time >= $0 } ?? false
+    }
+
     public mutating func takeStunt(at time: TimeInterval, petID: String, names: [String],
                                    using random: inout some RandomNumberGenerator) -> String? {
         guard let stuntAt, time >= stuntAt else { return nil }
@@ -84,6 +93,19 @@ public struct MotionSchedule: Sendable {
         guard let visitAt, time >= visitAt else { return false }
         self.visitAt = nil
         return true
+    }
+
+    public mutating func deferVisit(from time: TimeInterval, using random: inout some RandomNumberGenerator) {
+        visitAt = time + Double.random(in: 10...20, using: &random)
+    }
+
+    public func nextDeadline(nextTrip: TimeInterval, holdUntil: TimeInterval, dragPause: TimeInterval) -> TimeInterval {
+        max(holdUntil, dragPause, min(nextTrip, stuntAt ?? .infinity, visitAt ?? .infinity))
+    }
+
+    public static func canStartTrip(at time: TimeInterval, nextTrip: TimeInterval,
+                                    holdUntil: TimeInterval, dragPause: TimeInterval) -> Bool {
+        time >= max(nextTrip, holdUntil, dragPause)
     }
 
     public mutating func disarm() {
@@ -121,9 +143,14 @@ public struct StuntPlan: Sendable {
 public enum MotionPath {
     public static func horizontal(from frame: CGRect, toward proposedX: CGFloat, in bounds: CGRect,
                                   windows: [CGRect]) -> CGPoint {
-        guard bounds.contains(frame), !windows.contains(where: { overlaps($0, frame) }) else { return frame.origin }
-        var limit = min(bounds.maxX - frame.width, max(bounds.minX, proposedX))
-        for window in windows where window.minY < frame.maxY && window.maxY > frame.minY {
+        let epsilon: CGFloat = 1
+        guard bounds.width >= frame.width, bounds.height >= frame.height,
+              frame.minY >= bounds.minY - epsilon, frame.maxY <= bounds.maxY + epsilon,
+              !windows.contains(where: { overlaps($0, frame) }) else { return frame.origin }
+        let lower = min(bounds.minX, frame.minX)
+        let upper = max(bounds.maxX - frame.width, frame.minX)
+        var limit = min(upper, max(lower, proposedX))
+        for window in windows where !window.isEmpty && window.minY < frame.maxY && window.maxY > frame.minY {
             if limit > frame.minX, window.minX >= frame.maxX { limit = min(limit, window.minX - frame.width) }
             if limit < frame.minX, window.maxX <= frame.minX { limit = max(limit, window.maxX) }
         }
@@ -132,7 +159,8 @@ public enum MotionPath {
 
     public static func isClear(from frame: CGRect, to target: CGPoint, windows: [CGRect]) -> Bool {
         !windows.contains { window in
-            guard let horizontal = overlapTimes(from: frame.minX, to: target.x,
+            guard !window.isEmpty,
+                  let horizontal = overlapTimes(from: frame.minX, to: target.x,
                                                 low: window.minX - frame.width, high: window.maxX),
                   let vertical = overlapTimes(from: frame.minY, to: target.y,
                                               low: window.minY - frame.height, high: window.maxY) else { return false }

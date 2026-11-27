@@ -88,8 +88,15 @@ final class PetView: NSView {
     private var walkStart: TimeInterval?
     private var facing = WanderPlanner.Facing.right
     private var mirrored = false
+    private let allowsIdleSleep: Bool
+    package var hasTransitionTimer: Bool { transitionTimer != nil }
 
-    override init(frame: NSRect) {
+    override convenience init(frame: NSRect) {
+        self.init(frame: frame, allowsIdleSleep: true)
+    }
+
+    init(frame: NSRect, allowsIdleSleep: Bool) {
+        self.allowsIdleSleep = allowsIdleSleep
         super.init(frame: frame)
         wantsLayer = true
         spriteLayer.actions = ["contents": NSNull(), "magnificationFilter": NSNull()]
@@ -196,7 +203,7 @@ final class PetView: NSView {
                 clipStart += duration
             }
         }
-        if key == .idle || key == .ready {
+        if (key == .idle && allowsIdleSleep) || key == .ready {
             let duration: TimeInterval
             if key == .idle {
                 duration = 600

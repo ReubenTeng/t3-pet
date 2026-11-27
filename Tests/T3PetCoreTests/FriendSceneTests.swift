@@ -3,6 +3,15 @@ import Testing
 @testable import T3PetCore
 
 struct FriendSceneTests {
+    private struct SeededRandom: RandomNumberGenerator {
+        var seed: UInt64
+
+        mutating func next() -> UInt64 {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+            return seed
+        }
+    }
+
     private let display = CGRect(x: -900, y: 0, width: 900, height: 600)
     private let main = CGRect(x: -875, y: 240, width: 40, height: 50)
     private let friendSize = CGSize(width: 72, height: 90)
@@ -99,5 +108,133 @@ struct FriendSceneTests {
                 #expect(display.contains(CGRect(origin: moment.friend.origin, size: friendSize)))
             }
         }
+    }
+
+    @Test func twoDisplayLayoutClipsFriendPanelAndIgnoresAdjacentDisplayPointer() throws {
+        let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let adjacent = CGRect(x: 1920, y: -249, width: 1920, height: 1243)
+        let mainRect = CGRect(x: 1840, y: 400, width: 48, height: 48)
+        let visitorSize = CGSize(width: 64, height: 64)
+        let adjacentPointer = CGPoint(x: 2010, y: 420)
+
+        let plan = try #require(FriendScene.dance.plan(main: mainRect, friendSize: visitorSize, display: primary,
+                                                       visible: primary, pointer: adjacentPointer, windows: []))
+        let start = plan.moment(at: 0)
+        #expect(start.friend.origin.x >= primary.maxX)
+        #expect(Placement.clipped(frame: CGRect(origin: start.friend.origin, size: visitorSize), in: primary) == nil)
+
+        var sawPartialEntry = false
+        for step in 0...100 {
+            let elapsed = plan.duration * Double(step) / 100
+            let moment = plan.moment(at: elapsed)
+            let friendFrame = CGRect(origin: moment.friend.origin, size: visitorSize)
+            if let clipped = Placement.clipped(frame: friendFrame, in: primary) {
+                #expect(primary.contains(clipped.panel))
+                #expect(clipped.panel.intersection(adjacent).isEmpty)
+                #expect(abs((clipped.panel.minX + clipped.content.minX) - friendFrame.minX) < 0.001)
+                #expect(abs((clipped.panel.minY + clipped.content.minY) - friendFrame.minY) < 0.001)
+                #expect(clipped.content.size == visitorSize)
+                if friendFrame.maxX > primary.maxX && friendFrame.minX > primary.maxX - visitorSize.width / 2 {
+                    sawPartialEntry = true
+                }
+            }
+        }
+        #expect(sawPartialEntry)
+    }
+
+    @Test func respectsMenuBarAndDockInsetsWhenVisibleDiffersFromDisplay() throws {
+        let full = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let visible = CGRect(x: 0, y: 70, width: 1920, height: 985)
+        let insetVisible = visible.insetBy(dx: 8, dy: 8)
+        let visitorSize = CGSize(width: 64, height: 64)
+        let farPointer = CGPoint(x: 1800, y: 500)
+
+        for mainY in [CGFloat(72), CGFloat(995)] {
+            let mainRect = CGRect(x: 900, y: mainY, width: 48, height: 48)
+            let plan = try #require(FriendScene.dance.plan(main: mainRect, friendSize: visitorSize, display: full,
+                                                           visible: visible, pointer: farPointer, windows: []))
+            let entry = plan.moment(at: 0)
+            let entryFrame = CGRect(origin: entry.friend.origin, size: visitorSize)
+            #expect(entryFrame.intersection(full).isEmpty)
+
+            let stage = plan.moment(at: plan.entryDuration + 0.1)
+            #expect(insetVisible.contains(CGRect(origin: stage.main.origin, size: mainRect.size)))
+            #expect(insetVisible.contains(CGRect(origin: stage.friend.origin, size: visitorSize)))
+        }
+    }
+
+    @Test func entersFromRightTopAndBottomEdgesWhenClosest() throws {
+        let full = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let visitorSize = CGSize(width: 64, height: 64)
+        let farPointer = CGPoint(x: 960, y: 540)
+
+        let rightPlan = try #require(FriendScene.dance.plan(main: CGRect(x: 1840, y: 500, width: 48, height: 48),
+                                                            friendSize: visitorSize, display: full, visible: full,
+                                                            pointer: farPointer, windows: []))
+        #expect(rightPlan.moment(at: 0).friend.origin.x >= full.maxX)
+
+        let bottomPlan = try #require(FriendScene.dance.plan(main: CGRect(x: 940, y: 40, width: 48, height: 48),
+                                                             friendSize: visitorSize, display: full, visible: full,
+                                                             pointer: farPointer, windows: []))
+        #expect(bottomPlan.moment(at: 0).friend.origin.y + visitorSize.height <= full.minY)
+
+        let topPlan = try #require(FriendScene.dance.plan(main: CGRect(x: 940, y: 1000, width: 48, height: 48),
+                                                          friendSize: visitorSize, display: full, visible: full,
+                                                          pointer: farPointer, windows: []))
+        #expect(topPlan.moment(at: 0).friend.origin.y >= full.maxY)
+    }
+
+    @Test func fallsBackToAnotherEdgeWhenNearestEdgeIsBlocked() throws {
+        let full = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let mainRect = CGRect(x: 160, y: 500, width: 48, height: 48)
+        let visitorSize = CGSize(width: 64, height: 64)
+        let leftWall = CGRect(x: 0, y: 0, width: 30, height: 1080)
+        let plan = try #require(FriendScene.dance.plan(main: mainRect, friendSize: visitorSize, display: full,
+                                                       visible: full, pointer: CGPoint(x: 1800, y: 500),
+                                                       windows: [leftWall]))
+        let entry = plan.moment(at: 0).friend.origin
+        #expect(entry.x + visitorSize.width > full.minX)
+    }
+
+    @Test func sceneChoiceFallsBackAcrossScenesOnlyForSurpriseMe() throws {
+        let shortDisplay = CGRect(x: 0, y: 0, width: 900, height: 150)
+        let mainRect = CGRect(x: 400, y: 30, width: 40, height: 50)
+        let visitorSize = CGSize(width: 72, height: 90)
+        let farPointer = CGPoint(x: 0, y: 0)
+
+        var seedForChaseFirst: UInt64 = 1
+        while true {
+            var probe = SeededRandom(seed: seedForChaseFirst)
+            if FriendScene.candidateScenes(preferred: nil, using: &probe).first == .chase { break }
+            seedForChaseFirst += 1
+        }
+
+        var specificRandom = SeededRandom(seed: seedForChaseFirst)
+        #expect(FriendScene.plan(preferred: .chase, main: mainRect, friendSize: visitorSize, display: shortDisplay,
+                                 visible: shortDisplay, pointer: farPointer, windows: [],
+                                 using: &specificRandom) == nil)
+
+        var surpriseRandom = SeededRandom(seed: seedForChaseFirst)
+        let fallback = try #require(FriendScene.plan(preferred: nil, main: mainRect, friendSize: visitorSize,
+                                                     display: shortDisplay, visible: shortDisplay,
+                                                     pointer: farPointer, windows: [], using: &surpriseRandom))
+        #expect(fallback.scene != .chase)
+
+        var blockedRandom = SeededRandom(seed: seedForChaseFirst)
+        #expect(FriendScene.plan(preferred: nil, main: mainRect, friendSize: visitorSize, display: shortDisplay,
+                                 visible: shortDisplay, pointer: farPointer, windows: [shortDisplay],
+                                 using: &blockedRandom) == nil)
+
+        let tallDisplay = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let leftWall = CGRect(x: 0, y: 0, width: 30, height: 1080)
+        var chaseRandom = SeededRandom(seed: seedForChaseFirst)
+        let chaseFallbackEdge = try #require(FriendScene.plan(preferred: .chase,
+                                                              main: CGRect(x: 160, y: 400, width: 48, height: 48),
+                                                              friendSize: CGSize(width: 64, height: 64),
+                                                              display: tallDisplay, visible: tallDisplay,
+                                                              pointer: CGPoint(x: 1800, y: 500),
+                                                              windows: [leftWall], using: &chaseRandom))
+        #expect(chaseFallbackEdge.scene == .chase)
+        #expect(chaseFallbackEdge.moment(at: 0).friend.origin.x + 64 > tallDisplay.minX)
     }
 }

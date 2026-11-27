@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import T3PetCore
 
 @MainActor
 final class MenuBarController: NSObject, NSMenuDelegate {
@@ -71,9 +72,25 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         visits.state = Settings.friendVisits ? .on : .off
         visits.isEnabled = Settings.wander
         menu.addItem(visits)
-        if includeQuit {
-            let callFriend = makeItem("Call a Friend Now", #selector(callFriendNow))
-            callFriend.isEnabled = Settings.wander && Settings.friendVisits && !Settings.hidden && controller.pets.count > 1
+        if !includeQuit {
+            let friends = NSMenu()
+            friends.autoenablesItems = false
+            let hasFriend = controller.currentPet.map { current in
+                controller.pets.contains { $0.manifest.id != current.manifest.id }
+            } ?? false
+            let surprise = makeItem("Surprise Me", #selector(callFriend(_:)))
+            surprise.isEnabled = hasFriend
+            friends.addItem(surprise)
+            friends.addItem(.separator())
+            for (title, scene) in [("Chase", FriendScene.chase), ("Fight", .fight),
+                                   ("Dance-Off", .dance), ("High-Five", .highFive)] {
+                let choice = makeItem(title, #selector(callFriend(_:)))
+                choice.representedObject = scene
+                choice.isEnabled = hasFriend
+                friends.addItem(choice)
+            }
+            let callFriend = makeItem("Call a Friend", nil)
+            callFriend.submenu = friends
             menu.addItem(callFriend)
         }
         menu.addItem(.separator())
@@ -114,7 +131,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func togglePet() { controller.toggleVisibility() }
     @objc private func toggleWander() { controller.toggleWander() }
     @objc private func toggleFriendVisits() { controller.toggleFriendVisits() }
-    @objc private func callFriendNow() { controller.callFriendNow() }
+    @objc private func callFriend(_ sender: NSMenuItem) { controller.callFriend(scene: sender.representedObject as? FriendScene) }
     @objc private func openNextWaitingThread() { controller.openNextWaitingThread() }
     @objc private func toggleNotifications() { controller.toggleNotifications() }
     @objc private func toggleLimitNotifications() { controller.toggleLimitNotifications() }

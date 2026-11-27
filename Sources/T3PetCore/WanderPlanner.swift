@@ -73,6 +73,11 @@ public enum WanderPlanner {
         isNear(pointer, rect: petRect, within: 80)
     }
 
+    public static func shouldStop(for pointer: CGPoint, petRect: CGRect, in display: CGRect) -> Bool {
+        let visible = petRect.intersection(display)
+        return !visible.isEmpty && shouldStop(for: pointer, petRect: visible)
+    }
+
     public static func appKitRect(from window: CGRect, primaryHeight: CGFloat) -> CGRect {
         CGRect(x: window.minX, y: primaryHeight - window.maxY, width: window.width, height: window.height)
     }

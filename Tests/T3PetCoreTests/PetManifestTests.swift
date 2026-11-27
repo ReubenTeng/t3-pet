@@ -78,6 +78,66 @@ struct PetManifestTests {
         #expect(partial.speed(atSizeScale: 2) == 80)
         #expect(high.speed(atSizeScale: 2) == 300)
     }
+
+    @Test func ignoresMalformedExtraStatesWhileRejectingBrokenStandardStates() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("t3pet-manifest-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        func writePet(folder: String, json: String) throws -> URL {
+            let dir = root.appendingPathComponent(folder)
+            let petDir = dir.appendingPathComponent("pet")
+            try FileManager.default.createDirectory(at: petDir, withIntermediateDirectories: true)
+            try Data(json.utf8).write(to: petDir.appendingPathComponent("pet.json"))
+            return dir
+        }
+
+        let extraBrokenDir = try writePet(folder: "extra-broken", json: """
+        {
+          "id": "extra-broken", "name": "Extra Broken", "kind": "ascii",
+          "stunts": ["bad_stunt", "missing_stunt"],
+          "states": {
+            "idle":          { "frames": ["(o.o)"], "fps": 4, "loop": true },
+            "fight":         { "frames": ["(>_<)"], "fps": 0, "loop": true },
+            "dance":         { "frames": "missing.txt", "fps": 6, "loop": true },
+            "bad_stunt":     { "frames": ["(^-^)"], "fps": -2, "loop": false },
+            "missing_stunt": { "frames": "absent.txt", "fps": 6, "loop": false }
+          }
+        }
+        """)
+        let extraLoaded = PetLibrary(builtInDir: extraBrokenDir, userDir: root.appendingPathComponent("absent")).reload()
+        #expect(extraLoaded.issues.isEmpty)
+        let extraPet = try #require(extraLoaded.pets.first)
+        #expect(extraPet.exactClip(named: "fight") == nil)
+        #expect(extraPet.exactClip(named: "dance") == nil)
+        #expect(extraPet.exactClip(named: "bad_stunt") == nil)
+        #expect(extraPet.exactClip(named: "missing_stunt") == nil)
+        #expect(extraPet.stuntNames.isEmpty)
+
+        let badFpsStandard = try writePet(folder: "bad-standard-fps", json: """
+        {
+          "id": "bad-fps", "name": "Bad FPS", "kind": "ascii",
+          "states": {
+            "idle":    { "frames": ["(o.o)"], "fps": 4, "loop": true },
+            "running": { "frames": ["(o_o)"], "fps": 0, "loop": true }
+          }
+        }
+        """)
+        let fpsLoaded = PetLibrary(builtInDir: badFpsStandard, userDir: root.appendingPathComponent("absent")).reload()
+        #expect(fpsLoaded.pets.isEmpty && fpsLoaded.issues.count == 1)
+
+        let missingStandard = try writePet(folder: "missing-standard-file", json: """
+        {
+          "id": "missing-walk", "name": "Missing Walk", "kind": "ascii",
+          "states": {
+            "idle": { "frames": ["(o.o)"], "fps": 4, "loop": true },
+            "walk": { "frames": "missing.txt", "fps": 8, "loop": true }
+          }
+        }
+        """)
+        let walkLoaded = PetLibrary(builtInDir: missingStandard, userDir: root.appendingPathComponent("absent")).reload()
+        #expect(walkLoaded.pets.isEmpty && walkLoaded.issues.count == 1)
+    }
 }
 
 let motionFixtures = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/motion-pets")
