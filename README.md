@@ -63,6 +63,7 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 - **Show or hide the pet:** press Option+Shift+P, or use the paw menu.
 - **Open the next waiting thread:** press Option+Shift+O to open the thread that has waited the longest.
 - **Move the pet:** drag it. The pet saves its position and stays there for two minutes.
+- **Let the pet walk:** with **Wander** on, the pet can walk when idle, when threads run, or after the Ready animation. The first walk can start 5 seconds after the pet appears. Rests last 5 to 20 seconds.
 - **Keep the pet in one place:** turn off **Wander** in the paw menu. With macOS Reduce Motion on, **Wander** is off by default.
 - **Change the pet or its size:** use the paw menu, or right-click the pet.
 - **Notifications:** select **Notify When Input Needed** in the paw menu to get a notification when a thread starts to wait for you.

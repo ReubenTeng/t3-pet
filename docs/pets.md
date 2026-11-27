@@ -176,7 +176,7 @@ Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls b
 | `blocked` | `idle` |
 | `sleeping` | `idle` |
 | `running` | `idle` |
-| `walk` | `idle` |
+| `walk` | `running` while a thread runs, `idle` at other times |
 | `enter` | Cuts directly to the target state |
 
 > If macOS **Reduce Motion** is enabled, T3 Pet renders frame `0` of the active state without animating.

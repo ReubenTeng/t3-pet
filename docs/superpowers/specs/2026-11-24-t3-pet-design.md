@@ -121,7 +121,9 @@ Each limit shows: provider, window name (5-hour / weekly), percent bar, reset ti
 
 - Hover or click: open the tray next to the pet. Click outside or Escape: close it.
 - Right-click: menu with Hide pet, Choose pet, Pet size, and Wander.
-- Wander: stay on the current screen and stop when the pointer comes near. A drop stops walks for two minutes. A thread that needs input stops the walk and starts the wave.
+- Wander: the pet can walk when idle, when threads run, or after the Ready clip plays once. The first walk can start 5 seconds after the pet appears. The pet rests for 5 to 20 seconds between walks. If a rest ends while the pet cannot walk, it starts a new rest when it can walk again.
+- The pet stays on the current screen and stops when the pointer comes near. A drop stops walks for two minutes. A thread that needs input stops the walk and starts the wave.
+- While a thread runs, the pet shows `walk` during a trip and `running` at rest. If there is no `walk` clip, the pet shows `running` during the trip too.
 - A small badge on the pet shows the count of threads in Needs input.
 - Optional macOS notification when a thread enters Needs input (setting, default off; T3 already has notifications).
 - Global shortcut to show/hide the pet: Option+Shift+P (configurable later).

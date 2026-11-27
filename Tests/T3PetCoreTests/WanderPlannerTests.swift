@@ -105,14 +105,21 @@ struct WanderPlannerTests {
         for clip in [PetClipKey.enter, .warning, .sleeping] {
             #expect(!WanderPlanner.canWander(state: .idle, displaying: clip, warning: false))
         }
-        for state in [ThreadState.running, .needsInput, .blocked, .sleeping] {
+        for state in [ThreadState.needsInput, .blocked, .sleeping] {
             #expect(!WanderPlanner.canWander(state: state, displaying: .idle, warning: false))
+            #expect(!WanderPlanner.canWander(state: state, displaying: PetClipKey.for(state), warning: false))
         }
     }
 
-    @Test func warningBlocksWanderingEvenWhenShowingIdle() {
+    @Test func runningCanWanderAfterTheEnterClip() {
+        #expect(WanderPlanner.canWander(state: .running, displaying: .running, warning: false))
+        #expect(!WanderPlanner.canWander(state: .running, displaying: .enter, warning: false))
+    }
+
+    @Test func warningBlocksWanderingEvenWhenShowingAnEligibleClip() {
         #expect(!WanderPlanner.canWander(state: .idle, displaying: .idle, warning: true))
         #expect(!WanderPlanner.canWander(state: .ready, displaying: .idle, warning: true))
+        #expect(!WanderPlanner.canWander(state: .running, displaying: .running, warning: true))
     }
 
     @Test func facingFollowsHorizontalDirectionAndPointerStopsAtEightyPoints() {
@@ -146,8 +153,13 @@ struct WanderPlannerTests {
                                                        frontWindows: [], using: &second))
             let rest = WanderPlanner.restDuration(using: &first)
             #expect(rest == WanderPlanner.restDuration(using: &second))
-            #expect((15...60).contains(rest))
+            #expect((5...20).contains(rest))
         }
+    }
+
+    @Test func firstWalkWaitsFiveSecondsAndDropPausesTwoMinutes() {
+        #expect(WanderPlanner.firstDelay == 5)
+        #expect(WanderPlanner.dropDelay == 120)
     }
 
     @Test func fullScreenCheckUsesTheWholeScreenAndFlipUsesPrimaryHeight() {

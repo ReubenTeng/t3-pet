@@ -189,7 +189,7 @@ final class PetView: NSView {
         }
 
         let eligible = WanderPlanner.canWander(state: state, displaying: key, warning: warningStart != nil)
-        if eligible, let walkStart {
+        if eligible, let walkStart, key == .idle || pet.manifest.states[PetClipKey.walk.rawValue] != nil {
             key = .walk
             clipStart = walkStart
         }
