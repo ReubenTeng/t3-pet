@@ -1,4 +1,5 @@
 import AppKit
+import os
 import T3PetCore
 
 @MainActor
@@ -44,6 +45,11 @@ final class Wanderer {
     private var lastOriginSave: TimeInterval = -.infinity
     private var originNeedsSave = false
     private var facing = WanderPlanner.Facing.right
+    private let debugLogging = UserDefaults.standard.bool(forKey: "wanderDebug")
+    private let log = Logger(subsystem: "dev.t3pet.T3Pet", category: "wander")
+    private var lastScheduleBlock: String?
+    private var lastStuntBlock: String?
+    private var lastVisitBlock: String?
 
     init(panel: PetPanel) { self.panel = panel }
 
@@ -68,11 +74,13 @@ final class Wanderer {
     func update() {
         let eligibility = eligibility
         if case let .visit(visit) = activity {
-            if eligibility.allowsVisit(debugState: visit.debugState) { return }
+            guard let reason = eligibility.visitBlock(debugState: visit.debugState) else { return }
+            logSkip("Friend visit", reason)
             clearActivity()
             nextTrip = now + WanderPlanner.firstDelay
         }
         guard eligibility.allowsWander, let pet = panel.petView.pet else {
+            logScheduleBlock(eligibility.wanderBlock ?? "no pet is loaded")
             stop()
             if !eligibility.wandering {
                 facing = .right
@@ -80,8 +88,19 @@ final class Wanderer {
             }
             return
         }
-        motionSchedule.arm(at: max(now, dragPause), hasStunts: !pet.stuntNames.isEmpty,
-                           hasFriends: eligibility.visits && hasFriend(excluding: pet), using: &random)
+        let time = now
+        let hasStunts = !pet.stuntNames.isEmpty
+        let hasFriends = eligibility.visits && hasFriend(excluding: pet)
+        if debugLogging {
+            logScheduleBlock(time < dragPause ? "waiting after a drop" : time < holdUntil ? "pointer pause" : nil)
+            let stuntBlock = hasStunts ? nil : "no stunt clips are available"
+            let visitBlock = hasFriends ? nil : (eligibility.visits ? "no other pet is available" : "Friend Visits is off")
+            if let stuntBlock, stuntBlock != lastStuntBlock { logSkip("Stunt", stuntBlock) }
+            if let visitBlock, visitBlock != lastVisitBlock { logSkip("Friend visit", visitBlock) }
+            lastStuntBlock = stuntBlock
+            lastVisitBlock = visitBlock
+        }
+        motionSchedule.arm(at: max(time, dragPause), hasStunts: hasStunts, hasFriends: hasFriends, using: &random)
         guard activity == nil else { return }
         let deadline = max(holdUntil, dragPause, min(nextTrip, motionSchedule.stuntAt ?? .infinity,
                                                      motionSchedule.visitAt ?? .infinity))
@@ -121,11 +140,23 @@ final class Wanderer {
 
     func callFriend() {
         let time = now
-        guard time >= dragPause, let pet = panel.petView.pet else { return }
+        guard time >= dragPause else { logSkip("Friend visit", "waiting after a drop"); return }
+        guard let pet = panel.petView.pet else { logSkip("Friend visit", "no pet is loaded"); return }
         let state = panel.petView.state
         readWindows(at: time)
-        guard eligibility.allowsVisit(debugState: state) else { return }
+        if let reason = eligibility.visitBlock(debugState: state) { logSkip("Friend visit", reason); return }
         _ = startVisit(for: pet, debugState: state)
+    }
+
+    private func logSkip(_ action: String, _ reason: String) {
+        guard debugLogging else { return }
+        log.info("\(action, privacy: .public) skipped: \(reason, privacy: .public)")
+    }
+
+    private func logScheduleBlock(_ reason: String?) {
+        guard debugLogging, reason != lastScheduleBlock else { return }
+        lastScheduleBlock = reason
+        if let reason { logSkip("Trip, stunt and automatic friend visit", reason) }
     }
 
     private func hasFriend(excluding pet: Pet) -> Bool {
@@ -133,10 +164,11 @@ final class Wanderer {
     }
 
     private func wake() {
-        guard eligibility.allowsWander, let pet = panel.petView.pet else { return }
+        if let reason = eligibility.wanderBlock { logScheduleBlock(reason); return }
+        guard let pet = panel.petView.pet else { logScheduleBlock("no pet is loaded"); return }
         let time = now
         readWindows(at: time)
-        guard !fullScreen else { stop(); return }
+        if let reason = eligibility.wanderBlock { logScheduleBlock(reason); stop(); return }
         let frame = panel.frame
         let pointer = NSEvent.mouseLocation
         guard !WanderPlanner.shouldStop(for: pointer, petRect: frame) else {
@@ -148,6 +180,7 @@ final class Wanderer {
         guard let screen = panel.screen,
               let target = WanderPlanner.nextTarget(from: frame.origin, screen: screen.visibleFrame, petSize: frame.size,
                                                     pointer: pointer, frontWindows: windows, scale: scale, using: &random) else {
+            logSkip("Trip", panel.screen == nil ? "pet has no display" : "no eligible target; will retry")
             nextTrip = time + retryDelay
             update()
             return
@@ -158,12 +191,17 @@ final class Wanderer {
         activity = .trip(Trip(origin: frame.origin, target: target, start: time, duration: duration))
         scheduleFrames()
         panel.petView.setWalking(true, facing: facing)
+        if debugLogging { log.info("Trip started") }
     }
 
     private func startDueActivity(for pet: Pet, at time: TimeInterval) -> Bool {
         if Settings.friendVisits, motionSchedule.takeVisit(at: time), startVisit(for: pet) { return true }
-        guard let name = motionSchedule.takeStunt(at: time, petID: pet.manifest.id, names: pet.stuntNames, using: &random),
-              let (frames, spec) = pet.exactClip(named: name) else { return false }
+        guard let name = motionSchedule.takeStunt(at: time, petID: pet.manifest.id, names: pet.stuntNames,
+                                                  using: &random) else { return false }
+        guard let (frames, spec) = pet.exactClip(named: name) else {
+            logSkip("Stunt", "no stunt clip is available")
+            return false
+        }
         clearActivity()
         let plan = StuntPlan(frames: frames, spec: spec, startX: panel.frame.minX, facing: facing)
         activity = .stunt(Stunt(start: time, plan: plan))
@@ -173,9 +211,12 @@ final class Wanderer {
     }
 
     private func startVisit(for pet: Pet, debugState: ThreadState? = nil) -> Bool {
-        guard let screen = panel.screen,
-              let visitor = MotionSchedule.friend(in: pets, excluding: pet.manifest.id, using: &random),
-              let scene = FriendScene.allCases.randomElement(using: &random) else { return false }
+        guard let screen = panel.screen else { logSkip("Friend visit", "pet has no display"); return false }
+        guard let visitor = MotionSchedule.friend(in: pets, excluding: pet.manifest.id, using: &random),
+              let scene = FriendScene.allCases.randomElement(using: &random) else {
+            logSkip("Friend visit", "no other pet or scene is available")
+            return false
+        }
         let preferred = PetPanel.size(for: visitor)
         let fit = min(1, screen.visibleFrame.width / preferred.width, screen.visibleFrame.height / preferred.height)
         let size = CGSize(width: preferred.width * fit, height: preferred.height * fit)
@@ -187,6 +228,7 @@ final class Wanderer {
                                     mainInset: panel.petView.groundFraction * panel.frame.height,
                                     friendInset: panels.petView.groundFraction * size.height) else {
             panels.close()
+            logSkip("Friend visit", "no clear path")
             return false
         }
         clearActivity()
@@ -204,7 +246,8 @@ final class Wanderer {
         if time >= nextWindowCheck { readWindows(at: time) }
         switch activity {
         case .trip(let trip):
-            guard eligibility.allowsWander, let pet = panel.petView.pet else { stop(); return }
+            if let reason = eligibility.wanderBlock { logScheduleBlock(reason); stop(); return }
+            guard let pet = panel.petView.pet else { logSkip("Trip", "no pet is loaded"); stop(); return }
             let progress = (time - trip.start) / trip.duration
             let origin = WanderPlanner.position(from: trip.origin, to: trip.target, progress: progress)
             let pointer = NSEvent.mouseLocation
@@ -223,7 +266,8 @@ final class Wanderer {
     }
 
     private func advance(_ stunt: Stunt, at time: TimeInterval) {
-        guard eligibility.allowsWander, let screen = panel.screen else { stop(); return }
+        if let reason = eligibility.wanderBlock { logScheduleBlock(reason); stop(); return }
+        guard let screen = panel.screen else { logSkip("Stunt", "pet has no display"); stop(); return }
         var stunt = stunt
         let frame = panel.frame
         let step = stunt.plan.step(at: time - stunt.start, from: frame, in: screen.visibleFrame, windows: windows)
@@ -238,7 +282,11 @@ final class Wanderer {
     private func advance(_ visit: Visit, at time: TimeInterval) {
         var eligibility = eligibility
         eligibility.sameDisplay = panel.screen?.frame == visit.display
-        guard eligibility.allowsVisit(debugState: visit.debugState) else { finish(at: time); return }
+        if let reason = eligibility.visitBlock(debugState: visit.debugState) {
+            logSkip("Friend visit", reason)
+            finish(at: time)
+            return
+        }
         let elapsed = time - visit.start
         guard elapsed < visit.plan.duration else { finish(at: time); return }
         let moment = visit.plan.moment(at: elapsed)
@@ -250,7 +298,11 @@ final class Wanderer {
             return
         }
         guard MotionPath.isClear(from: panel.frame, to: moment.main.origin, windows: front),
-              MotionPath.isClear(from: visit.panels.frame, to: moment.friend.origin, windows: front) else { finish(at: time); return }
+              MotionPath.isClear(from: visit.panels.frame, to: moment.friend.origin, windows: front) else {
+            logSkip("Friend visit", "front window blocks the path")
+            finish(at: time)
+            return
+        }
         moveMain(to: moment.main.origin, pointer: pointer)
         panel.petView.playMotionClip(moment.main.cue.clips, facing: moment.main.facing, start: visit.start + moment.beat,
                                      hidden: moment.hidesPets && !effects.isEmpty)
@@ -275,6 +327,12 @@ final class Wanderer {
     }
 
     private func pauseNearPointer(at time: TimeInterval) {
+        let action = switch activity {
+        case .trip, nil: "Trip"
+        case .stunt: "Stunt"
+        case .visit: "Friend visit"
+        }
+        logSkip(action, "pointer is nearby")
         clearActivity()
         holdUntil = time + WanderPlanner.restDuration(pointerNearby: true, using: &random)
         nextTrip = holdUntil

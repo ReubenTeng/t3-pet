@@ -79,7 +79,7 @@ T3 not running (decided by Claude): detect it with `~/.t3/userdata/server-runtim
 
 Stale runs (decided by Claude): when T3 is not running, ignore `running`-type statuses. When T3 runs, a run in a running status with no thread `updated_at` change for more than 2 hours counts as Idle and gets a "stale?" label in the tray.
 
-Aggregate pet state = the highest state of any thread, with the priority Needs input > Blocked > Ready > Running > Idle (same order as Codex). Plus two app states: **Warning** (a usage limit is at 90% or more, shown as an overlay/accent, not replacing a thread state) and **Source error** (the database is missing or the schema check fails; show the Blocked animation and an explanation in the tray).
+The tray sorts threads in this order: Needs input > Blocked > Ready > Running > Idle. The pet uses the same order, except that active work takes priority over Ready. This includes active work in a subagent of a visible thread. Two app states also apply: **Warning** (a usage limit is at 90% or more, shown as an overlay/accent, not replacing a thread state) and **Source error** (the database is missing or the schema check fails; show the Blocked animation and an explanation in the tray).
 
 Schema guard: at start and after each failed query, check that the tables and columns above exist. If not, go to Source error. Never crash.
 

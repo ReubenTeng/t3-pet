@@ -25,14 +25,33 @@ public struct MotionEligibility: Sendable {
         self.runningClip = runningClip
     }
 
-    private var allowsMotion: Bool {
-        wandering && visible && !interacting && !warning && !fullScreen && sameDisplay
+    private var motionBlock: String? {
+        if !wandering { return "Wander is off" }
+        if !visible { return "pet is hidden" }
+        if interacting { return "pet interaction or tray is active" }
+        if warning { return "limit warning is active" }
+        if fullScreen { return "front window is full screen" }
+        if !sameDisplay { return "pet changed displays" }
+        return nil
     }
 
-    public var allowsWander: Bool { allowsMotion && state == .running && runningClip }
+    package var wanderBlock: String? {
+        if let motionBlock { return motionBlock }
+        if state != .running { return "pet state is \(state)" }
+        return runningClip ? nil : "running clip is not active"
+    }
+
+    package func visitBlock(debugState: ThreadState? = nil) -> String? {
+        if let motionBlock { return motionBlock }
+        if !visits { return "Friend Visits is off" }
+        if let debugState { return state == debugState ? nil : "pet state changed" }
+        return wanderBlock
+    }
+
+    public var allowsWander: Bool { wanderBlock == nil }
 
     public func allowsVisit(debugState: ThreadState? = nil) -> Bool {
-        allowsMotion && visits && (debugState.map { state == $0 } ?? allowsWander)
+        visitBlock(debugState: debugState) == nil
     }
 }
 

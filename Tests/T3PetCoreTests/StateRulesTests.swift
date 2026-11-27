@@ -149,6 +149,25 @@ struct StateRulesTests {
         #expect(snapshot.needsInputCount == 1)
     }
 
+    @Test func unreadResultDoesNotHideActiveWorkFromThePet() {
+        let ready = row("ready", status: .completed, completedAt: now - 60)
+        let running = row("running", status: .running)
+        let snapshot = StateRules.snapshot(rows: [ready, running], now: now, source: .ok)
+        #expect(snapshot.threads.map(\.state) == [.ready, .running])
+        #expect(snapshot.petState == .running)
+        #expect(StateRules.snapshot(rows: [ready], now: now, source: .ok).petState == .ready)
+    }
+
+    @Test func unreadParentResultDoesNotHideActiveSubagentWorkFromThePet() {
+        let ready = row("root", status: .completed, completedAt: now - 60)
+        let child = row("child", status: .running, root: "root")
+        let snapshot = StateRules.snapshot(rows: [ready, child], now: now, source: .ok)
+        #expect(snapshot.threads.map(\.state) == [.ready])
+        #expect(snapshot.petState == .running)
+        #expect(StateRules.snapshot(rows: [ready, row("child", status: .running, snoozedUntil: now + 1,
+                                                   root: "root")], now: now, source: .ok).petState == .ready)
+    }
+
     @Test func sourceNotRunningIsSleeping() {
         #expect(StateRules.snapshot(rows: [row()], now: now, source: .t3NotRunning).petState == .sleeping)
     }

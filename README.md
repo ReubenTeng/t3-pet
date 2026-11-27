@@ -36,7 +36,7 @@ Hover over the pet or click it to open the tray. The tray lists the threads that
 
 Click a thread in the tray to open it in T3 Code.
 
-The pet walks on its screen only while an agent is working. When a thread needs input, the pet stops and waves. When work is ready, the pet celebrates in place.
+The pet walks on its screen only while an agent is working. When a thread needs input, the pet stops and waves. If there is an unread result and no active work, the pet celebrates in place. Unread results stay at the top of the tray unless there is an item with higher priority.
 
 ## Install
 
@@ -64,6 +64,7 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 - **Open the next waiting thread:** press Option+Shift+O to open the thread that has waited the longest.
 - **Move the pet:** drag it. The pet saves its position and stays there for two minutes.
 - **Let the pet walk:** with **Wander** on, the pet can start walking about one second after it enters Running. It rests for 0.5 to 2 seconds between walks. If the pointer comes near, it stops for 2 to 4 seconds before it tries again.
+- **Window avoidance:** the pet looks for a destination outside the front app's windows. If no candidate is clear, it uses the one with the least overlap. A maximized window does not stop a walk. A full-screen window does.
 - **Let a friend visit:** with **Wander** and **Friend Visits** on, another pet can visit every 3 to 5 minutes while an agent works. The friend can come from your own pets or from the built-in pets. Use **Call a Friend Now** in the paw menu to test a visit in any state. Both pets need a clear path.
 - **Keep the pet in one place:** turn off **Wander** in the paw menu. With macOS Reduce Motion on, **Wander** is off by default.
 - **Change the pet or its size:** use the paw menu, or right-click the pet.
@@ -85,6 +86,17 @@ To change how your pet moves, add these optional fields to `pet.json`:
 | `states.fight`, `states.dance` | Supply special clips for friend visits. If you omit them, the pets use their usual clips. |
 
 With macOS Reduce Motion on, **Friend Visits** is off by default.
+
+## Debug wandering
+
+Quit T3 Pet. Start it with logging on, then read the log:
+
+```sh
+open /Applications/T3Pet.app --args -wanderDebug YES
+log stream --level info --predicate 'subsystem == "dev.t3pet.T3Pet" AND category == "wander"'
+```
+
+The log shows why a walk, stunt, or visit did not start or stopped early. It does not show thread titles, tokens, or paths. Start the app without `-wanderDebug` to turn logging off.
 
 ## Data and privacy
 

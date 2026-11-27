@@ -172,6 +172,23 @@ struct WanderPlannerTests {
         #expect(!WanderPlanner.isFullScreen(frontWindows: [primary.insetBy(dx: 0, dy: 24)], screens: [primary, secondary]))
     }
 
+    @Test func largePetWalksOverAWindowThatFillsTheVisibleScreen() throws {
+        let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let visible = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+        let second = CGRect(x: 1920, y: -249, width: 1920, height: 1205)
+        let window = WanderPlanner.appKitRect(from: CGRect(x: 0, y: 30, width: 1920, height: 1050),
+                                              primaryHeight: primary.height)
+        let origin = CGPoint(x: 0, y: 546)
+        let size = CGSize(width: 112, height: 112)
+        var random = SeededRandom(seed: 7)
+        #expect(!WanderPlanner.isFullScreen(frontWindows: [window], screens: [primary, second]))
+        let target = try #require(WanderPlanner.nextTarget(from: origin, screen: visible, petSize: size,
+                                                           pointer: CGPoint(x: 1097, y: 558), frontWindows: [window],
+                                                           using: &random))
+        #expect(target != origin)
+        #expect(window.contains(CGRect(origin: target, size: size)))
+    }
+
     @Test func fullScreenCheckAllowsTheNotchAndTwoPointTolerance() {
         let screen = CGRect(x: -1600, y: 100, width: 1600, height: 1000)
         let safeScreen = CGRect(x: -1600, y: 100, width: 1600, height: 968)
