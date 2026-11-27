@@ -2,7 +2,25 @@ import AppKit
 import T3PetCore
 
 @MainActor
-final class PetPanel: NSPanel {
+class PetOverlayPanel: NSPanel {
+    init(size: CGSize) {
+        super.init(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        becomesKeyOnlyIfNeeded = true
+        hidesOnDeactivate = false
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+final class PetPanel: PetOverlayPanel {
     let petView = PetView()
     var onClick: (() -> Void)?
     var onHover: ((Bool) -> Void)?
@@ -25,15 +43,7 @@ final class PetPanel: NSPanel {
     private var isPointerNear = false
 
     init() {
-        super.init(contentRect: CGRect(x: 0, y: 0, width: 64, height: 64),
-                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
-        level = .statusBar
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        becomesKeyOnlyIfNeeded = true
-        hidesOnDeactivate = false
+        super.init(size: CGSize(width: 64, height: 64))
         acceptsMouseMovedEvents = true
         contentView = petView
         petView.onFrame = { [weak self] in
@@ -54,23 +64,25 @@ final class PetPanel: NSPanel {
         petView.onWanderEligibilityChanged = { [weak self] in self?.wanderer.update() }
     }
 
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-
     func setState(_ state: ThreadState, needsInputCount: Int, warning: Bool) {
         let previous = petView.state
+        let warningChanged = warning != petView.hasWarning
         if state == .running, previous != .running { wanderer.prepareToRun() }
         petView.setState(state, needsInputCount: needsInputCount, warning: warning)
+        if previous != state || warningChanged { wanderer.update() }
         if previous == .running, state != .running { wanderer.saveWalkOrigin() }
     }
 
     func resize(for pet: Pet) {
         wanderer.stop()
+        preferredSize = Self.size(for: pet)
+        place(saved: preferredOrigin)
+    }
+
+    static func size(for pet: Pet) -> CGSize {
         let size = pet.manifest.size ?? [96, 84]
         let scale = CGFloat(pet.manifest.scale ?? 1) * Settings.petSize.scale
-        preferredSize = CGSize(width: CGFloat(size[0]) * scale, height: CGFloat(size[1]) * scale)
-        place(saved: preferredOrigin)
-        wanderer.update()
+        return CGSize(width: CGFloat(size[0]) * scale, height: CGFloat(size[1]) * scale)
     }
 
     private func place(saved: CGPoint?) {
@@ -104,7 +116,7 @@ final class PetPanel: NSPanel {
 
     func screenParametersChanged() {
         guard isVisible else { return }
-        wanderer.stop()
+        wanderer.resetEnvironment()
         place(saved: frame.origin)
         if press != nil { press = (NSEvent.mouseLocation, frame.origin) }
         wanderer.saveOrigin()
@@ -133,6 +145,7 @@ final class PetPanel: NSPanel {
 
     func hide() {
         wanderer.stop()
+        wanderer.saveWalkOrigin()
         petView.setRunning(false)
         if let globalMouse { NSEvent.removeMonitor(globalMouse) }
         if let localMouse { NSEvent.removeMonitor(localMouse) }

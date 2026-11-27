@@ -106,6 +106,8 @@ my-term/
 | `scale` | Optional | integer | Base display scale multiplier applied to `size` before the user's Small (1x), Medium (1.5x), or Large (2x) setting. Defaults to `1`. |
 | `color` | Optional | hex string | Default foreground color for `ascii` pets (e.g. `"#7CFC9A"`). |
 | `states` | Yes | object | Map of state keys to clip specifications. `idle` is required. |
+| `wander` | Optional | object | `speed`: 10–300 points per second. `pauseMin` and `pauseMax`: 0–30 seconds. If the maximum is below the minimum, T3 Pet raises it to the minimum. Defaults: 40 points per second at Small, 0.5 seconds, and 2 seconds. An explicit speed is the same at all sizes. |
+| `stunts` | Optional | string[] | Names from `states` that have `"loop": false`. T3 Pet logs and ignores missing or invalid clips. |
 
 ### Per-State Clip Fields (`states.<state>`)
 
@@ -116,6 +118,7 @@ my-term/
 | `fps` | Yes | number | Playback frame rate (e.g. `4` for slow idle, `10`–`12` for active running). |
 | `loop` | Yes | boolean | If `true`, loops continuously; if `false`, holds on the final frame. |
 | `color` | Optional | hex string | Optional per-state foreground color override for `ascii` pets (e.g. `"#FFB020"` for `needs_input`, `"#FF5A5A"` for `blocked`). |
+| `travel` | Optional | number | Horizontal speed during a stunt, in points per second. With `0` or no value, the pet stays in place. Negative values act as `0`. |
 
 ## Sprite Strip Rules (`kind: "sprite"`)
 
@@ -165,6 +168,8 @@ T3 Pet recognizes the following state keys:
 | `sleeping` | T3 Code is not running. |
 | `walk` | Optional sprite clip for movement while an agent is working. |
 | `enter` | Optional one-shot transition clip played when switching states (`"loop": false`). |
+| `fight` | Optional clip the pet uses at the start of a fight during a friend visit. |
+| `dance` | Optional clip the pet uses when it is its turn to dance during a friend visit. |
 
 Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls back as follows:
 
@@ -176,10 +181,18 @@ Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls b
 | `blocked` | `idle` |
 | `sleeping` | `idle` |
 | `running` | `idle` |
-| `walk` | `running` (then `idle` if `running` is also missing) |
+| `walk` | `running` (then `idle`) during Wander, `idle` during a friend visit |
 | `enter` | Cuts directly to the target state |
 
 > If macOS **Reduce Motion** is enabled, T3 Pet renders frame `0` of the active state without animating.
+
+## Stunts and Friend Visits
+
+- During Wander, the pet can play a stunt every 20–40 seconds. With more than one stunt, it does not play the same one twice in a row. For sprite art, draw `travel` stunts facing right. T3 Pet mirrors them when the pet faces left.
+- During Wander, another pet can visit every 3–5 minutes. The pets chase, fight, dance, or give each other a high-five. When a pet has no `fight` or `dance` clip, it uses `walk` or `ready`, respectively. If those clips are missing, it uses `idle`.
+- Put the feet at the same height in each standing clip. T3 Pet uses the first `idle` frame to align pets of different sizes.
+
+![Friend effects: dust, sparks, and hearts](../Sources/T3Pet/Resources/FriendEffects.png)
 
 ## Built-in Pets
 

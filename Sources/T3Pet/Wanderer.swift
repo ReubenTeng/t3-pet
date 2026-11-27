@@ -4,19 +4,42 @@ import T3PetCore
 @MainActor
 final class Wanderer {
     private struct Trip {
-        let origin: CGPoint
-        let target: CGPoint
+        let origin, target: CGPoint
+        let start, duration: TimeInterval
+    }
+
+    private struct Stunt {
         let start: TimeInterval
-        let duration: TimeInterval
+        var plan: StuntPlan
+    }
+
+    private struct Visit {
+        let plan: FriendScene.Plan
+        let panels: FriendPanels
+        let start: TimeInterval
+        let display: CGRect
+        let debugState: ThreadState?
+    }
+
+    private enum Activity {
+        case trip(Trip), stunt(Stunt), visit(Visit)
     }
 
     private unowned let panel: PetPanel
+    var pets: [Pet] = []
+    var effectsURL: URL?
+    private lazy var effects = FriendPanels.loadEffects(from: effectsURL)
     private var random = SystemRandomNumberGenerator()
+    private var motionSchedule = MotionSchedule()
     private var timer: Timer?
-    private var trip: Trip?
+    private var wakeAt: TimeInterval?
+    private var activity: Activity?
     private var nextTrip: TimeInterval = 0
+    private var holdUntil: TimeInterval = 0
     private var dragPause: TimeInterval = 0
     private var nextWindowCheck: TimeInterval = 0
+    private var windows: [CGRect] = []
+    private var fullScreen = false
     private let retryDelay: TimeInterval = 5
     private var lastOriginSave: TimeInterval = -.infinity
     private var originNeedsSave = false
@@ -25,8 +48,15 @@ final class Wanderer {
     init(panel: PetPanel) { self.panel = panel }
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    private var tuning: WanderTuning { panel.petView.pet?.manifest.wander ?? WanderTuning() }
+    private var eligibility: MotionEligibility {
+        MotionEligibility(state: panel.petView.state, wandering: Settings.wander, visits: Settings.friendVisits,
+                          visible: panel.isVisible, interacting: panel.isInteracting, warning: panel.petView.hasWarning,
+                          fullScreen: fullScreen, runningClip: panel.petView.allowsWandering)
+    }
 
     func prepareToRun() {
+        fullScreen = false
         nextTrip = now + WanderPlanner.firstDelay
     }
 
@@ -36,27 +66,36 @@ final class Wanderer {
     }
 
     func update() {
-        guard Settings.wander else {
+        let eligibility = eligibility
+        if case let .visit(visit) = activity {
+            if eligibility.allowsVisit(debugState: visit.debugState) { return }
+            clearActivity()
+            nextTrip = now + WanderPlanner.firstDelay
+        }
+        guard eligibility.allowsWander, let pet = panel.petView.pet else {
             stop()
-            facing = .right
-            panel.petView.setWalking(false, facing: facing)
+            if !eligibility.wandering {
+                facing = .right
+                panel.petView.setWalking(false, facing: facing)
+            }
             return
         }
-        guard panel.isVisible, panel.petView.allowsWandering, !panel.isInteracting else {
-            stop()
-            return
-        }
-        guard timer == nil else { return }
-        schedule(max(0.001, max(nextTrip, dragPause) - now), repeats: false)
+        motionSchedule.arm(at: max(now, dragPause), hasStunts: !pet.stuntNames.isEmpty,
+                           hasFriends: eligibility.visits && hasFriend(excluding: pet), using: &random)
+        guard activity == nil else { return }
+        let deadline = max(holdUntil, dragPause, min(nextTrip, motionSchedule.stuntAt ?? .infinity,
+                                                     motionSchedule.visitAt ?? .infinity))
+        if deadline != wakeAt { schedule(at: deadline) }
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
-        guard trip != nil else { return }
-        trip = nil
-        if now - lastOriginSave >= 30 { saveWalkOrigin() }
-        panel.petView.setWalking(false, facing: facing)
+        clearActivity()
+        motionSchedule.disarm()
+    }
+
+    func resetEnvironment() {
+        stop()
+        fullScreen = false
     }
 
     func saveWalkOrigin() {
@@ -70,87 +109,212 @@ final class Wanderer {
     }
 
     func checkFrontWindow() {
-        guard trip != nil else { return }
-        nextWindowCheck = now + 1
-        if isFullScreen(frontWindows()) { finishTrip(rest: retryDelay) }
+        guard activity != nil || timer != nil || fullScreen else { return }
+        readWindows(at: now)
+        update()
     }
 
-    private func startTrip() {
-        guard Settings.wander, panel.isVisible, panel.petView.allowsWandering, !panel.isInteracting else { return }
+    func updateMotion() {
+        if case let .visit(visit) = activity { visit.panels.updateMotion() }
+        update()
+    }
+
+    func callFriend() {
+        let time = now
+        guard time >= dragPause, let pet = panel.petView.pet else { return }
+        let state = panel.petView.state
+        readWindows(at: time)
+        guard eligibility.allowsVisit(debugState: state) else { return }
+        _ = startVisit(for: pet, debugState: state)
+    }
+
+    private func hasFriend(excluding pet: Pet) -> Bool {
+        pets.contains { $0.manifest.id != pet.manifest.id }
+    }
+
+    private func wake() {
+        guard eligibility.allowsWander, let pet = panel.petView.pet else { return }
+        let time = now
+        readWindows(at: time)
+        guard !fullScreen else { stop(); return }
         let frame = panel.frame
         let pointer = NSEvent.mouseLocation
-        let scale = Settings.petSize.scale
         guard !WanderPlanner.shouldStop(for: pointer, petRect: frame) else {
-            pause(for: WanderPlanner.restDuration(pointerNearby: true, using: &random))
+            pauseNearPointer(at: time)
             return
         }
+        if startDueActivity(for: pet, at: time) { return }
+        let scale = Settings.petSize.scale
         guard let screen = panel.screen,
-              let target = target(on: screen, from: frame, pointer: pointer, scale: scale) else {
-            pause(for: retryDelay)
+              let target = WanderPlanner.nextTarget(from: frame.origin, screen: screen.visibleFrame, petSize: frame.size,
+                                                    pointer: pointer, frontWindows: windows, scale: scale, using: &random) else {
+            nextTrip = time + retryDelay
+            update()
             return
         }
-
-        let start = now
-        let duration = WanderPlanner.tripDuration(from: frame.origin, to: target, scale: scale)
-        trip = Trip(origin: frame.origin, target: target, start: start, duration: duration)
-        nextWindowCheck = start + 1
+        let duration = WanderPlanner.tripDuration(from: frame.origin, to: target,
+                                                   scale: 1, speed: tuning.speed(atSizeScale: scale))
         facing = WanderPlanner.facing(from: frame.origin, toward: target, keeping: facing)
-        schedule(1 / 30, repeats: true)
+        activity = .trip(Trip(origin: frame.origin, target: target, start: time, duration: duration))
+        scheduleFrames()
         panel.petView.setWalking(true, facing: facing)
     }
 
-    private func target(on screen: NSScreen, from frame: CGRect, pointer: CGPoint, scale: CGFloat) -> CGPoint? {
-        let windows = frontWindows()
-        guard !isFullScreen(windows) else { return nil }
-        return WanderPlanner.nextTarget(from: frame.origin, screen: screen.visibleFrame, petSize: frame.size,
-                                        pointer: pointer, frontWindows: windows, scale: scale, using: &random)
+    private func startDueActivity(for pet: Pet, at time: TimeInterval) -> Bool {
+        if Settings.friendVisits, motionSchedule.takeVisit(at: time), startVisit(for: pet) { return true }
+        guard let name = motionSchedule.takeStunt(at: time, petID: pet.manifest.id, names: pet.stuntNames, using: &random),
+              let (frames, spec) = pet.exactClip(named: name) else { return false }
+        clearActivity()
+        let plan = StuntPlan(frames: frames, spec: spec, startX: panel.frame.minX, facing: facing)
+        activity = .stunt(Stunt(start: time, plan: plan))
+        scheduleFrames()
+        panel.petView.playMotionClip([name], facing: facing, start: time)
+        return true
+    }
+
+    private func startVisit(for pet: Pet, debugState: ThreadState? = nil) -> Bool {
+        guard let screen = panel.screen,
+              let visitor = MotionSchedule.friend(in: pets, excluding: pet.manifest.id, using: &random),
+              let scene = FriendScene.allCases.randomElement(using: &random) else { return false }
+        let preferred = PetPanel.size(for: visitor)
+        let fit = min(1, screen.visibleFrame.width / preferred.width, screen.visibleFrame.height / preferred.height)
+        let size = CGSize(width: preferred.width * fit, height: preferred.height * fit)
+        let panels = FriendPanels(pet: visitor, size: size, frames: effects)
+        let display = screen.frame
+        let front = windows.map { $0.intersection(display) }.filter { !$0.isEmpty }
+        guard let plan = scene.plan(main: panel.frame, friendSize: size, display: display, visible: screen.visibleFrame,
+                                    pointer: NSEvent.mouseLocation, windows: front,
+                                    mainInset: panel.petView.groundFraction * panel.frame.height,
+                                    friendInset: panels.petView.groundFraction * size.height) else {
+            panels.close()
+            return false
+        }
+        clearActivity()
+        let time = now
+        let visit = Visit(plan: plan, panels: panels, start: time, display: display, debugState: debugState)
+        activity = .visit(visit)
+        panels.show(plan.moment(at: 0), at: 0, start: time, mainFrame: panel.frame, display: display)
+        scheduleFrames()
+        return true
     }
 
     private func advance() {
-        guard let trip else { return }
+        guard let activity else { return }
         let time = now
-        let progress = (time - trip.start) / trip.duration
-        let origin = WanderPlanner.position(from: trip.origin, to: trip.target, progress: progress)
+        if time >= nextWindowCheck { readWindows(at: time) }
+        switch activity {
+        case .trip(let trip):
+            guard eligibility.allowsWander, let pet = panel.petView.pet else { stop(); return }
+            let progress = (time - trip.start) / trip.duration
+            let origin = WanderPlanner.position(from: trip.origin, to: trip.target, progress: progress)
+            let pointer = NSEvent.mouseLocation
+            if pointerIsNear(pointer, from: panel.frame, to: origin) {
+                let frame = panel.frame
+                facing = WanderPlanner.facing(from: CGPoint(x: frame.midX, y: frame.midY), toward: pointer, keeping: facing)
+                pauseNearPointer(at: time)
+                return
+            }
+            if startDueActivity(for: pet, at: time) { return }
+            moveMain(to: origin, pointer: pointer)
+            if progress >= 1 { finish(at: time) }
+        case .stunt(let stunt): advance(stunt, at: time)
+        case .visit(let visit): advance(visit, at: time)
+        }
+    }
+
+    private func advance(_ stunt: Stunt, at time: TimeInterval) {
+        guard eligibility.allowsWander, let screen = panel.screen else { stop(); return }
+        var stunt = stunt
         let frame = panel.frame
+        let step = stunt.plan.step(at: time - stunt.start, from: frame, in: screen.visibleFrame, windows: windows)
         let pointer = NSEvent.mouseLocation
-        if WanderPlanner.shouldStop(for: pointer, petRect: frame)
-            || WanderPlanner.shouldStop(for: pointer, petRect: CGRect(origin: origin, size: frame.size)) {
-            facing = WanderPlanner.facing(from: CGPoint(x: frame.midX, y: frame.midY), toward: pointer, keeping: facing)
-            finishTrip(rest: WanderPlanner.restDuration(pointerNearby: true, using: &random))
+        let traveled = frame.union(CGRect(origin: step.origin, size: frame.size))
+        if WanderPlanner.shouldStop(for: pointer, petRect: traveled) { pauseNearPointer(at: time); return }
+        moveMain(to: step.origin, pointer: pointer)
+        if step.finished { finish(at: time) }
+        else { activity = .stunt(stunt) }
+    }
+
+    private func advance(_ visit: Visit, at time: TimeInterval) {
+        var eligibility = eligibility
+        eligibility.sameDisplay = panel.screen?.frame == visit.display
+        guard eligibility.allowsVisit(debugState: visit.debugState) else { finish(at: time); return }
+        let elapsed = time - visit.start
+        guard elapsed < visit.plan.duration else { finish(at: time); return }
+        let moment = visit.plan.moment(at: elapsed)
+        let pointer = NSEvent.mouseLocation
+        let front = windows.map { $0.intersection(visit.display) }.filter { !$0.isEmpty }
+        if pointerIsNear(pointer, from: panel.frame, to: moment.main.origin)
+            || pointerIsNear(pointer, from: visit.panels.frame, to: moment.friend.origin) {
+            pauseNearPointer(at: time)
             return
         }
-        if time >= nextWindowCheck {
-            checkFrontWindow()
-            guard self.trip != nil else { return }
-        }
-        if origin != frame.origin { originNeedsSave = true }
+        guard MotionPath.isClear(from: panel.frame, to: moment.main.origin, windows: front),
+              MotionPath.isClear(from: visit.panels.frame, to: moment.friend.origin, windows: front) else { finish(at: time); return }
+        moveMain(to: moment.main.origin, pointer: pointer)
+        panel.petView.playMotionClip(moment.main.cue.clips, facing: moment.main.facing, start: visit.start + moment.beat,
+                                     hidden: moment.hidesPets && !effects.isEmpty)
+        visit.panels.show(moment, at: elapsed, start: visit.start, mainFrame: panel.frame, display: visit.display)
+    }
+
+    private func pointerIsNear(_ pointer: CGPoint, from frame: CGRect, to origin: CGPoint) -> Bool {
+        WanderPlanner.shouldStop(for: pointer, petRect: frame)
+            || WanderPlanner.shouldStop(for: pointer, petRect: CGRect(origin: origin, size: frame.size))
+    }
+
+    private func moveMain(to origin: CGPoint, pointer: CGPoint) {
+        guard origin != panel.frame.origin else { return }
+        originNeedsSave = true
         panel.moveForWander(to: origin, pointer: pointer)
-        if progress >= 1 { finishTrip(rest: WanderPlanner.restDuration(using: &random)) }
     }
 
-    private func finishTrip(rest: TimeInterval) {
-        stop()
-        pause(for: rest)
-    }
-
-    private func pause(for delay: TimeInterval) {
-        nextTrip = now + delay
+    private func finish(at time: TimeInterval) {
+        clearActivity()
+        nextTrip = time + WanderPlanner.restDuration(tuning: tuning, using: &random)
         update()
+    }
+
+    private func pauseNearPointer(at time: TimeInterval) {
+        clearActivity()
+        holdUntil = time + WanderPlanner.restDuration(pointerNearby: true, using: &random)
+        nextTrip = holdUntil
+        update()
+    }
+
+    private func clearActivity() {
+        timer?.invalidate()
+        timer = nil
+        wakeAt = nil
+        guard let previous = activity else { return }
+        activity = nil
+        if case let .visit(visit) = previous { visit.panels.close() }
+        if now - lastOriginSave >= 30 { saveWalkOrigin() }
+        panel.petView.setWalking(false, facing: facing)
+        panel.petView.clearMotionClip()
+    }
+
+    private func schedule(at deadline: TimeInterval) {
+        wakeAt = deadline
+        schedule(max(0.001, deadline - now), repeats: false)
+    }
+
+    private func scheduleFrames() {
+        wakeAt = nil
+        nextWindowCheck = now
+        schedule(1 / 30, repeats: true)
     }
 
     private func schedule(_ interval: TimeInterval, repeats: Bool) {
         timer?.invalidate()
         let timer = Timer(timeInterval: interval, repeats: repeats) { [weak self] timer in
-            guard let self else {
-                timer.invalidate()
-                return
-            }
+            guard let self else { timer.invalidate(); return }
             MainActor.assumeIsolated {
                 if repeats {
                     self.advance()
                 } else {
                     self.timer = nil
-                    self.startTrip()
+                    self.wakeAt = nil
+                    self.wake()
                 }
             }
         }
@@ -159,13 +323,18 @@ final class Wanderer {
         self.timer = timer
     }
 
-    private func isFullScreen(_ windows: [CGRect]) -> Bool {
+    private func readWindows(at time: TimeInterval) {
+        let interval: TimeInterval
+        if case .trip = activity { interval = 1 }
+        else { interval = 0.25 }
+        nextWindowCheck = time + interval
+        windows = frontWindows()
         let screens = NSScreen.screens.map { screen in
             var frame = screen.frame
             frame.size.height -= screen.safeAreaInsets.top
             return frame
         }
-        return WanderPlanner.isFullScreen(frontWindows: windows, screens: screens)
+        fullScreen = WanderPlanner.isFullScreen(frontWindows: windows, screens: screens)
     }
 
     private func frontWindows() -> [CGRect] {

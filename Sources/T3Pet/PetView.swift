@@ -36,6 +36,25 @@ final class PetView: NSView {
             return SpriteHitTest.contains(normalized, pixels: pixels, width: image.width, height: image.height,
                                           stride: stride, mirrored: mirrored)
         }
+
+        var groundFraction: CGFloat {
+            if let textRect { return textRect.minY }
+            guard let pixels else { return 0 }
+            for row in (0..<image.height).reversed() {
+                for column in 0..<image.width where pixels[row * stride + column * 4 + 3] >= 26 {
+                    return CGFloat(image.height - 1 - row) / CGFloat(image.height)
+                }
+            }
+            return 0
+        }
+    }
+
+    private struct MotionClip: Equatable {
+        let name: String
+        let facing: WanderPlanner.Facing
+        let start: TimeInterval
+        let hidden: Bool
+        let state: ThreadState
     }
 
     var onFrame: (() -> Void)?
@@ -46,8 +65,10 @@ final class PetView: NSView {
     var onWanderEligibilityChanged: (() -> Void)?
     private(set) var allowsWandering = false
 
-    private var pet: Pet?
-    private var clips: [PetClipKey: [Frame]] = [:]
+    private(set) var pet: Pet?
+    private(set) var groundFraction: CGFloat = 0
+    private var clips: [String: [Frame]] = [:]
+    private var motionClip: MotionClip?
     private var currentFrame: Frame?
     private let spriteLayer = CALayer()
     private let badgeLayer = CALayer()
@@ -59,6 +80,7 @@ final class PetView: NSView {
     private(set) var state: ThreadState = .idle
     private var stateStart = ProcessInfo.processInfo.systemUptime
     private var warningStart: TimeInterval?
+    var hasWarning: Bool { warningStart != nil }
     private var showEnter = false
     private var running = false
     private var reduceMotion = false
@@ -103,6 +125,7 @@ final class PetView: NSView {
     func setPet(_ pet: Pet) {
         self.pet = pet
         clips.removeAll()
+        groundFraction = frames(for: .idle, pet: pet).first?.groundFraction ?? 0
         if state == .ready { stateStart = ProcessInfo.processInfo.systemUptime }
         spriteLayer.magnificationFilter = pet.manifest.kind == .sprite ? .nearest : .linear
         refresh(hitAreaChanged: updateBadges())
@@ -113,7 +136,7 @@ final class PetView: NSView {
         if state != self.state {
             self.state = state
             stateStart = ProcessInfo.processInfo.systemUptime
-            showEnter = walkStart == nil
+            showEnter = walkStart == nil && motionClip == nil
         }
         self.needsInputCount = needsInputCount
         warningStart = warning ? warningStart ?? ProcessInfo.processInfo.systemUptime : nil
@@ -130,6 +153,20 @@ final class PetView: NSView {
         guard value != (walkStart != nil) || facing != self.facing else { return }
         self.facing = facing
         walkStart = value ? walkStart ?? ProcessInfo.processInfo.systemUptime : nil
+        refresh()
+    }
+
+    func playMotionClip(_ names: [String], facing: WanderPlanner.Facing, start: TimeInterval, hidden: Bool = false) {
+        guard let pet, let name = names.first(where: { pet.exactClip(named: $0) != nil }) else { return }
+        let clip = MotionClip(name: name, facing: facing, start: start, hidden: hidden, state: state)
+        guard clip != motionClip else { return }
+        motionClip = clip
+        refresh()
+    }
+
+    func clearMotionClip() {
+        guard motionClip != nil else { return }
+        motionClip = nil
         refresh()
     }
 
@@ -193,15 +230,18 @@ final class PetView: NSView {
             key = .walk
             clipStart = walkStart
         }
-        let mirror = eligible && facing == .left && pet.manifest.kind == .sprite
+        let motion = motionClip.flatMap { $0.state == state && warningStart == nil ? $0 : nil }
+        let mirror = (motion?.facing ?? (eligible ? facing : .right)) == .left && pet.manifest.kind == .sprite
         let mirrorChanged = mirror != mirrored
         if mirrorChanged {
             mirrored = mirror
             withoutAnimation { spriteLayer.transform = CATransform3DMakeScale(mirror ? -1 : 1, 1, 1) }
         }
-        let frames = frames(for: key, pet: pet)
-        let (_, spec) = pet.clip(for: key)
-        let looping = key != .enter && spec.loop
+        let clip = motion.flatMap { pet.exactClip(named: $0.name) } ?? pet.clip(for: key)
+        let frames = frames(named: motion?.name ?? key.rawValue, clip: clip, pet: pet)
+        let (_, spec) = clip
+        if let motion { clipStart = motion.start }
+        let looping = (motion != nil || key != .enter) && spec.loop
         let index = reduceMotion ? 0 : AnimationClock.frameIndex(elapsed: now - clipStart, fps: spec.fps, count: frames.count, loop: looping)
         let frame = frames.isEmpty ? nil : frames[index]
         let frameChanged = currentFrame?.image !== frame?.image
@@ -209,8 +249,11 @@ final class PetView: NSView {
             currentFrame = frame
             spriteLayer.contents = frame?.image
         }
-        if frameChanged || hitAreaChanged || mirrorChanged { onFrame?() }
-        let animates = !reduceMotion && frames.count > 1 && (looping || index < frames.count - 1)
+        let hidden = motion?.hidden == true
+        let visibilityChanged = spriteLayer.isHidden != hidden
+        if visibilityChanged { withoutAnimation { spriteLayer.isHidden = hidden } }
+        if frameChanged || hitAreaChanged || mirrorChanged || visibilityChanged { onFrame?() }
+        let animates = !hidden && !reduceMotion && frames.count > 1 && (looping || index < frames.count - 1)
         let interval = 1 / spec.fps
         scheduleFrames(every: animates && interval.isFinite ? max(0.001, interval) : nil)
         scheduleTransition(at: next.isFinite ? next : nil, now: now)
@@ -252,9 +295,12 @@ final class PetView: NSView {
     }
 
     private func frames(for key: PetClipKey, pet: Pet) -> [Frame] {
-        if let cached = clips[key] { return cached }
-        if key == .walk && pet.manifest.states[key.rawValue] == nil { return frames(for: .idle, pet: pet) }
-        let (frames, spec) = pet.clip(for: key)
+        frames(named: key.rawValue, clip: pet.clip(for: key), pet: pet)
+    }
+
+    private func frames(named name: String, clip: (PetFrames, ClipSpec), pet: Pet) -> [Frame] {
+        if let cached = clips[name] { return cached }
+        let (frames, spec) = clip
         let loaded: [Frame]
         switch frames {
         case let .sprite(sheet, size, count):
@@ -276,7 +322,7 @@ final class PetView: NSView {
             let color = Self.color(spec.color ?? pet.manifest.color)
             loaded = texts.compactMap { Self.asciiFrame($0, size: raster, fontSize: fontSize, color: color) }
         }
-        clips[key] = loaded
+        clips[name] = loaded
         return loaded
     }
 
@@ -359,7 +405,7 @@ final class PetView: NSView {
     }
 
     func takesMouse(at point: CGPoint) -> Bool {
-        (currentFrame?.contains(point, in: bounds, mirrored: mirrored) ?? false)
+        (!spriteLayer.isHidden && (currentFrame?.contains(point, in: bounds, mirrored: mirrored) ?? false))
             || (needsInputCount > 0 && NSBezierPath(ovalIn: badge).contains(point))
             || (showsWarningBadge && NSBezierPath(ovalIn: warningBadge).contains(point))
     }

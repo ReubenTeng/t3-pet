@@ -67,6 +67,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let wander = makeItem("Wander", #selector(toggleWander))
         wander.state = Settings.wander ? .on : .off
         menu.addItem(wander)
+        let visits = makeItem("Friend Visits", #selector(toggleFriendVisits))
+        visits.state = Settings.friendVisits ? .on : .off
+        visits.isEnabled = Settings.wander
+        menu.addItem(visits)
+        if includeQuit {
+            let callFriend = makeItem("Call a Friend Now", #selector(callFriendNow))
+            callFriend.isEnabled = Settings.wander && Settings.friendVisits && !Settings.hidden && controller.pets.count > 1
+            menu.addItem(callFriend)
+        }
         menu.addItem(.separator())
 
         let notify = makeItem("Notify When Input Needed", #selector(toggleNotifications))
@@ -104,6 +113,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func togglePet() { controller.toggleVisibility() }
     @objc private func toggleWander() { controller.toggleWander() }
+    @objc private func toggleFriendVisits() { controller.toggleFriendVisits() }
+    @objc private func callFriendNow() { controller.callFriendNow() }
     @objc private func openNextWaitingThread() { controller.openNextWaitingThread() }
     @objc private func toggleNotifications() { controller.toggleNotifications() }
     @objc private func toggleLimitNotifications() { controller.toggleLimitNotifications() }

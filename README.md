@@ -64,6 +64,7 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 - **Open the next waiting thread:** press Option+Shift+O to open the thread that has waited the longest.
 - **Move the pet:** drag it. The pet saves its position and stays there for two minutes.
 - **Let the pet walk:** with **Wander** on, the pet can start walking about one second after it enters Running. It rests for 0.5 to 2 seconds between walks. If the pointer comes near, it stops for 2 to 4 seconds before it tries again.
+- **Let a friend visit:** with **Wander** and **Friend Visits** on, another pet can visit every 3 to 5 minutes while an agent works. The friend can come from your own pets or from the built-in pets. Use **Call a Friend Now** in the paw menu to test a visit in any state. Both pets need a clear path.
 - **Keep the pet in one place:** turn off **Wander** in the paw menu. With macOS Reduce Motion on, **Wander** is off by default.
 - **Change the pet or its size:** use the paw menu, or right-click the pet.
 - **Notifications:** select **Notify When Input Needed** in the paw menu to get a notification when a thread starts to wait for you.
@@ -73,6 +74,17 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 ## Make your own pet
 
 Put a pet folder in `~/Library/Application Support/T3Pet/pets/<id>/`. A pet can use PNG sprite strips or ASCII text frames. Refer to [docs/pets.md](docs/pets.md) for the format.
+
+To change how your pet moves, add these optional fields to `pet.json`:
+
+| Field | Use |
+|---|---|
+| `wander` | Set `speed` (10–300 pt/s), `pauseMin`, and `pauseMax` (0–30 seconds). The defaults are 40 pt/s at Small and 0.5–2 seconds. |
+| `stunts` | List keys from `states`, for example `["kick", "backflip"]`. Each stunt must have `"loop": false`. During Wander, the pet can play a stunt every 20–40 seconds. |
+| `states.<stunt>.travel` | Set horizontal speed in points per second. Leave it out or set it to `0` to play in place. |
+| `states.fight`, `states.dance` | Supply special clips for friend visits. If you omit them, the pets use their usual clips. |
+
+With macOS Reduce Motion on, **Friend Visits** is off by default.
 
 ## Data and privacy
 

@@ -152,6 +152,8 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         worker = PollWorker(paths: paths, library: PetLibrary(builtInDir: builtIn.appendingPathComponent("Pets"), userDir: paths.userPets))
         usageWorker = UsageWorker(paths: paths)
         claude = noClaude ? nil : ClaudeLimits()
+        super.init()
+        panel.wanderer.effectsURL = resources.url(forResource: "FriendEffects", withExtension: "png")
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -169,7 +171,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         let workspace = NSWorkspace.shared.notificationCenter
         observe(workspace, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification) { [weak self] in
             self?.panel.petView.updateMotion()
-            self?.panel.wanderer.update()
+            self?.panel.wanderer.updateMotion()
         }
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.panel.wanderer.checkFrontWindow() }
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.panel.wanderer.checkFrontWindow() }
@@ -239,11 +241,24 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         tray.dismiss()
         Settings.petSize = size
         if let currentPet { panel.resize(for: currentPet) }
+        panel.wanderer.update()
     }
 
     func toggleWander() {
         Settings.wander.toggle()
         panel.wanderer.update()
+    }
+
+    func toggleFriendVisits() {
+        guard Settings.wander else { return }
+        Settings.friendVisits.toggle()
+        panel.wanderer.update()
+    }
+
+    func callFriendNow() {
+        cancelHoverTimer()
+        tray.dismiss()
+        panel.wanderer.callFriend()
     }
 
     func toggleNotifications() {
@@ -357,6 +372,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         Task {
             let loaded = await worker.reloadPets()
             pets = loaded.pets
+            panel.wanderer.pets = pets
             issues = loaded.issues
             for issue in issues { log.warning("Skipped \(issue.folder.lastPathComponent, privacy: .public): \(issue.reason, privacy: .public)") }
             applyPet()
@@ -407,6 +423,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         panel.resize(for: currentPet)
         panel.petView.setPet(currentPet)
         if !Settings.hidden { panel.show() }
+        panel.wanderer.update()
     }
 
     private func startPolling() {

@@ -34,6 +34,11 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: "wander") }
     }
 
+    static var friendVisits: Bool {
+        get { UserDefaults.standard.object(forKey: "friendVisits") as? Bool ?? !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        set { UserDefaults.standard.set(newValue, forKey: "friendVisits") }
+    }
+
     static var notifyNeedsInput: Bool {
         get { UserDefaults.standard.bool(forKey: "notifyNeedsInput") }
         set { UserDefaults.standard.set(newValue, forKey: "notifyNeedsInput") }

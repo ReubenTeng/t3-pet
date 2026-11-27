@@ -1,0 +1,29 @@
+import AppKit
+import Testing
+@testable import T3Pet
+import T3PetCore
+
+struct PetViewMotionTests {
+    @MainActor @Test func aRealInputRequestReplacesMotionWithTheWave() throws {
+        let library = PetLibrary(builtInDir: motionFixtures, userDir: motionFixtures.appendingPathComponent("absent"))
+        let pet = try #require(library.reload().pets.first)
+        let view = PetView(frame: CGRect(x: 0, y: 0, width: 96, height: 84))
+        view.setPet(pet)
+        view.setRunning(true)
+        defer { view.setRunning(false) }
+
+        let start = ProcessInfo.processInfo.systemUptime
+        let sprite = try #require(view.layer?.sublayers?.first)
+        view.playMotionClip(["needs_input"], facing: .right, start: start)
+        let wave = try #require(sprite.contents as AnyObject?)
+        view.clearMotionClip()
+        view.setState(.running, needsInputCount: 0, warning: false)
+        view.playMotionClip(["kick"], facing: .left, start: start)
+        let stunt = try #require(sprite.contents as AnyObject?)
+        #expect(stunt !== wave)
+
+        view.setState(.needsInput, needsInputCount: 1, warning: false)
+        #expect((sprite.contents as AnyObject?) === wave)
+        #expect(!view.allowsWandering)
+    }
+}

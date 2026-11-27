@@ -2617,6 +2617,41 @@ def write_sport_preview(name: str, title: str, clips: Dict[str, List[Grid]], pal
     write_png(DOCS_DIR / f"pets-preview-{name.lower()}.png", width, height, canvas.rows)
 
 
+def write_friend_effects() -> None:
+    frames = []
+    palette = {".": (0, 0, 0, 0), "K": hex_to_rgba("483B53"), "W": hex_to_rgba("FFF5DE"),
+               "D": hex_to_rgba("D4BAC6"), "Y": hex_to_rgba("FFCB53"), "R": hex_to_rgba("F56F91")}
+    for phase in range(4):
+        dust = new_grid()
+        for index, (cx, cy, rx, ry) in enumerate(((10, 17, 8, 7), (17, 14, 9, 7), (23, 20, 7, 6), (13, 22, 8, 6))):
+            shift = (index + phase) % 3 - 1
+            fill_ellipse(dust, cx + shift, cy - shift, rx, ry, "D")
+        for cx, cy in ((10, 15), (17, 12), (22, 18), (13, 21)):
+            fill_ellipse(dust, cx, cy + phase % 2, 4, 2, "W")
+        dust = add_outline(dust)
+        draw_sparkle_big(dust, 7 + phase * 2, 7 - phase % 2)
+        draw_sparkle_small(dust, 26 - phase, 8 + phase * 2, "Y")
+        frames.append(dust)
+    for phase in range(4):
+        spark = new_grid()
+        if phase < 3:
+            draw_sparkle_big(spark, 16, 16)
+        if phase > 0:
+            draw_sparkle_small(spark, 14 - phase * 3, 16 - phase * 2, "Y")
+            draw_sparkle_small(spark, 18 + phase * 3, 16 + phase * 2, "Y")
+        frames.append(spark)
+    heart = (" KK KK ", "KRRKRRK", "KRWRRRK", " KRRRK ", "  KRK  ", "   K   ")
+    for phase in range(4):
+        hearts = new_grid()
+        if phase < 3:
+            stamp(hearts, 7 - phase, 17 - phase * 4, heart)
+        if phase > 0:
+            stamp(hearts, 18 + phase, 18 - phase * 3, heart)
+        frames.append(hearts)
+    width, height, rows = render_strip(frames, palette)
+    write_png(PETS_DIR.parent / "FriendEffects.png", width, height, rows)
+
+
 def main() -> None:
     byte_states = {
         "idle": build_byte_idle(),
@@ -2658,7 +2693,8 @@ def main() -> None:
         write_sport_preview(name, title, clips, palette)
         sports.append((name, clips, palette))
     write_preview_png(byte_states, blob_states, sports)
-    print("Generated all seven built-in pets and docs/pets-preview* sheets")
+    write_friend_effects()
+    print("Generated all seven built-in pets, friend effects, and docs/pets-preview* sheets")
 
 
 if __name__ == "__main__":

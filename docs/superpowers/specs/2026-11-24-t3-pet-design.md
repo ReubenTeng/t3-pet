@@ -115,19 +115,28 @@ Each limit shows: provider, window name (5-hour / weekly), percent bar, reset ti
 - Borderless, transparent, non-activating `NSPanel` (`.nonactivatingPanel`), level `.floating` or higher, `collectionBehavior` = `.canJoinAllSpaces`, `.fullScreenAuxiliary`, `.stationary`.
 - Clicks pass through transparent pixels. Only the pet sprite and its badge take clicks.
 - Drag to move. The pet saves its position after a drop. At the end of a walk, it saves at most once every 30 seconds. It also saves any unsaved movement when it leaves Running. If its screen is gone, move it to the bottom right of the main screen.
-- No Dock icon (`LSUIElement`). A menu bar item has: Show/Hide pet, Choose pet, Pet size (S/M/L), Wander, Open pets folder, Launch at login, Quit.
+- No Dock icon (`LSUIElement`). The paw menu includes Wander, Friend Visits, and Call a Friend Now.
 
 ### Interaction (parity with Codex where it fits a read-only pet)
 
 - Hover or click: open the tray next to the pet. Click outside or Escape: close it.
-- Right-click: menu with Hide pet, Choose pet, Pet size, and Wander.
+- Right-click: menu with Hide pet, Choose pet, Pet size, Wander, and Friend Visits.
 - Wander: the pet walks only in Running. The first walk can start about one second after the pet enters Running. The pet rests for 0.5 to 2 seconds between walks. When it leaves Running, it stops at once and plays the new state clip in place.
 - The pet stays on the current screen. When the pointer comes near, the pet stops for 2 to 4 seconds before it tries again. A drop stops walks for two minutes. A thread that needs input stops the walk and starts the wave.
 - While a thread runs, the pet shows `walk` during a trip and `running` at rest. If there is no `walk` clip, the pet shows `running` during the trip too.
 - A small badge on the pet shows the count of threads in Needs input.
 - Optional macOS notification when a thread enters Needs input (setting, default off; T3 already has notifications).
 - Global shortcut to show/hide the pet: Option+Shift+P (configurable later).
-- Reduce Motion (system setting): show one still frame per state and turn Wander off by default.
+- Reduce Motion (system setting): show one still frame per state. Wander and Friend Visits are off by default. Friend Visits is not available when Wander is off.
+
+### Stunts and friend visits
+
+- **Stunts:** after 20–40 seconds of eligible Wander, choose a random stunt. If there is more than one, do not repeat the last one for that pet. Play the clip once. Move horizontally if it has `travel`. Stop travel at the visible screen edge or a front-app window. Then resume Wander.
+- **Visits:** after 3–5 minutes of eligible Wander, select a random other pet from the full library. If there is no other pet, do not schedule a visit. Start at the nearest edge with a clear path on the same display. The other pet uses a click-through panel at the main pet's level and its own scale. Align the pets at the ground line of their first `idle` frame.
+- **Scenes:** chase (one lap each as leader), fight (two seconds of dust and stars, then `blocked`), dance-off (take turns, then both cheer), and high-five (walk, wave, spark, then cheer). A scene takes eight seconds, not including entry and exit. The friend goes off-screen, then its panel closes.
+- **Stop rules:** stop at once on a state change out of Running, drag, an open tray, a warning, full-screen, or a display change. When Wander is off, stop all motion. When Friend Visits is off, stop a visit. If the pointer or a front-app window blocks a visit, close the friend panel at once. If a thread needs input, the main pet waves in place.
+- **Test control:** Call a Friend Now can start a visit in any state. Both toggles must be on. The visit stops on the next state change or if another stop rule applies.
+- **Timing:** `T3PetCore` plans schedules, paths, and scene poses. AppKit uses one-shot timers between trips and a frame timer only during active motion. There is no motion timer when idle.
 
 ### Tray
 
@@ -180,13 +189,16 @@ A pet is a folder. Built-in pets ship in the app bundle. User pets go in `~/Libr
   "kind": "sprite",            
   "size": [64, 64],
   "scale": 2,
+  "wander": { "speed": 120, "pauseMin": 0.2, "pauseMax": 0.8 },
+  "stunts": ["kick"],
   "states": {
     "idle":        { "frames": "idle.png",    "count": 4, "fps": 4,  "loop": true },
     "running":     { "frames": "run.png",     "count": 6, "fps": 12, "loop": true },
     "needs_input": { "frames": "wave.png",    "count": 4, "fps": 8,  "loop": true },
     "ready":       { "frames": "happy.png",   "count": 6, "fps": 10, "loop": true },
     "blocked":     { "frames": "sad.png",     "count": 2, "fps": 2,  "loop": true },
-    "warning":     { "frames": "sweat.png",   "count": 2, "fps": 4,  "loop": true }
+    "warning":     { "frames": "sweat.png",   "count": 2, "fps": 4,  "loop": true },
+    "kick":        { "frames": "kick.png",    "count": 6, "fps": 12, "loop": false, "travel": 60 }
   }
 }
 ```
@@ -194,6 +206,8 @@ A pet is a folder. Built-in pets ship in the app bundle. User pets go in `~/Libr
 - `kind: "sprite"`: each state is a horizontal PNG strip of `count` frames of `size` pixels. Nearest-neighbor scaling for pixel art.
 - `kind: "ascii"`: each state is a text file with frames split by a line `---`. Rendered in a monospaced font with the pet's `color` (or per-state color). Each state also allows an inline `"frames": ["...", "..."]` array.
 - Missing states fall back: warning → current state; ready → idle; blocked → idle; needs_input → running.
+- `wander` is optional. Speed limits are 10–300 points per second. Pause limits are 0–30 seconds. If `pauseMax` is below `pauseMin`, set it to `pauseMin`. The default speed is 40 points per second at Small. Default pauses are 0.5–2 seconds.
+- `stunts` and `travel` are optional. `stunts` lists non-looping clips by name. Log and ignore a name that does not refer to a valid clip. `travel` is horizontal speed in points per second; the default is `0`. Additional state names are permitted. `fight` and `dance` can replace the standard clips in their scenes.
 - Bad pet files: skip the pet, log a reason, show it in the Choose pet menu as disabled with the reason.
 
 ### Built-in pets (original art only, no copies of existing characters)
@@ -207,7 +221,7 @@ A pet is a folder. Built-in pets ship in the app bundle. User pets go in `~/Libr
 - Repo: `~/t3-pet` (git). SwiftPM package with a library target (`T3PetCore`: data sources, state rules, pet loading) and an executable target (`T3Pet`: AppKit/SwiftUI).
 - `scripts/bundle.sh` builds `T3Pet.app` (Info.plist, icons, built-in pets, ad-hoc signature).
 - Launch at login uses `SMAppService.mainApp`.
-- Tests: XCTest or Swift Testing on `T3PetCore` with fixture SQLite databases and fixture JSON/JSONL files (state rules, schema guard, usage parsing, pet manifest parsing). Must run with `swift test` without Xcode — the builder must verify which test framework works with Command Line Tools only.
+- Tests: run `scripts/test.sh`. The tests use SQLite, JSON, and JSONL fixtures for state rules, usage, and pet manifests. Motion tests use fixed clocks and seeded random generators.
 
 ## Who builds it
 
