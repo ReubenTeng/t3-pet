@@ -212,4 +212,22 @@ struct WanderPlannerTests {
         #expect(WanderPlanner.isFullScreen(frontWindows: [primary], screens: [primary],
                                            menuBars: [primaryMenuBar, builtInMenuBar]))
     }
+
+    @Test func fullScreenUsesTheTopWindowOnThePetsDisplay() {
+        let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let builtIn = CGRect(x: 1920, y: -249, width: 1920, height: 1243)
+        let builtInSafe = CGRect(x: 1920, y: -249, width: 1920, height: 1205.5)
+        let primaryMaximized = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+        let builtInMaximized = CGRect(x: 1920, y: -249, width: 1920, height: 1205)
+        let builtInBar = CGRect(x: 1920, y: 956, width: 1920, height: 38)
+
+        #expect(WanderPlanner.topWindowIsFullScreen(windows: [primaryMaximized, builtIn], screen: builtInSafe,
+                                                    menuBars: [builtInBar]))
+        #expect(!WanderPlanner.topWindowIsFullScreen(windows: [primaryMaximized, builtIn], screen: primary,
+                                                     menuBars: [builtInBar]))
+        #expect(!WanderPlanner.topWindowIsFullScreen(windows: [primaryMaximized, builtInMaximized, builtIn],
+                                                     screen: builtInSafe, menuBars: [builtInBar]))
+        #expect(WanderPlanner.topWindowIsFullScreen(windows: [builtInMaximized, primary], screen: primary,
+                                                    menuBars: [builtInBar]))
+    }
 }

@@ -82,6 +82,11 @@ public enum WanderPlanner {
         CGRect(x: window.minX, y: primaryHeight - window.maxY, width: window.width, height: window.height)
     }
 
+    package static func topWindowIsFullScreen(windows: [CGRect], screen: CGRect, menuBars: [CGRect]) -> Bool {
+        guard let top = windows.first(where: { !$0.intersection(screen).isEmpty }) else { return false }
+        return isFullScreen(frontWindows: [top], screens: [screen], menuBars: menuBars)
+    }
+
     public static func isFullScreen(frontWindows: [CGRect], screens: [CGRect], menuBars: [CGRect] = []) -> Bool {
         screens.contains { screen in
             let coverage = screen.insetBy(dx: 2, dy: 2)

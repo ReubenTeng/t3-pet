@@ -17,7 +17,6 @@ class PetOverlayPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 @MainActor
@@ -27,7 +26,7 @@ final class PetPanel: PetOverlayPanel {
     var onHover: ((Bool) -> Void)?
     var onContextMenu: ((NSEvent) -> Void)?
     private(set) lazy var wanderer = Wanderer(panel: self)
-    var isInteracting: Bool { press != nil || trackingMenu || isTrayVisible }
+    var isInteracting: Bool { press != nil || isTrayVisible }
     var isTrayVisible = false {
         didSet { if oldValue != isTrayVisible { wanderer.update() } }
     }
@@ -39,7 +38,7 @@ final class PetPanel: PetOverlayPanel {
     private var localMouse: Any?
     private var press: (mouse: CGPoint, origin: CGPoint)?
     private var dragging = false
-    private var trackingMenu = false
+    private(set) var trackingMenu = false
     private var afterMenu: (() -> Void)?
     private var isHovering = false
     private var isPointerNear = false

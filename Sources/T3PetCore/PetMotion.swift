@@ -6,6 +6,7 @@ public struct MotionEligibility: Sendable {
     public var visits: Bool
     public var visible: Bool
     public var interacting: Bool
+    public var trackingMenu: Bool
     public var warning: Bool
     public var fullScreen: Bool
     public var sameDisplay: Bool
@@ -13,12 +14,13 @@ public struct MotionEligibility: Sendable {
 
     public init(state: ThreadState, wandering: Bool = true, visits: Bool = true, visible: Bool = true,
                 interacting: Bool = false, warning: Bool = false, fullScreen: Bool = false,
-                sameDisplay: Bool = true, runningClip: Bool = true) {
+                sameDisplay: Bool = true, runningClip: Bool = true, trackingMenu: Bool = false) {
         self.state = state
         self.wandering = wandering
         self.visits = visits
         self.visible = visible
         self.interacting = interacting
+        self.trackingMenu = trackingMenu
         self.warning = warning
         self.fullScreen = fullScreen
         self.sameDisplay = sameDisplay
@@ -36,14 +38,17 @@ public struct MotionEligibility: Sendable {
     package var wanderBlock: String? {
         if !wandering { return "Wander is off" }
         if let baseBlock { return baseBlock }
+        if trackingMenu { return "pet menu is open" }
         if warning { return "limit warning is active" }
         if state != .running { return "pet state is \(state)" }
         return runningClip ? nil : "running clip is not active"
     }
 
-    package func visitBlock(manualState: ThreadState? = nil) -> String? {
+    package func visitBlock(manual: Bool = false, continuing: Bool = false) -> String? {
         if let baseBlock { return baseBlock }
-        if let manualState { return state == manualState ? nil : "pet state changed" }
+        if state == .needsInput { return "pet needs input" }
+        if trackingMenu && (!manual || !continuing) { return "pet menu is open" }
+        if manual { return nil }
         if warning { return "limit warning is active" }
         if !wandering { return "Wander is off" }
         if !visits { return "Friend Visits is off" }
@@ -52,8 +57,8 @@ public struct MotionEligibility: Sendable {
 
     public var allowsWander: Bool { wanderBlock == nil }
 
-    public func allowsVisit(manualState: ThreadState? = nil) -> Bool {
-        visitBlock(manualState: manualState) == nil
+    public func allowsVisit(manual: Bool = false) -> Bool {
+        visitBlock(manual: manual) == nil
     }
 }
 
@@ -98,6 +103,11 @@ public struct MotionSchedule: Sendable {
 
     public mutating func deferVisit(from time: TimeInterval, using random: inout some RandomNumberGenerator) {
         visitAt = time + Double.random(in: 10...20, using: &random)
+    }
+
+    package mutating func retryObstructedVisit(at time: TimeInterval, wasVisiting: Bool,
+                                               using random: inout some RandomNumberGenerator) {
+        if wasVisiting || isVisitDue(at: time) { deferVisit(from: time, using: &random) }
     }
 
     public func nextDeadline(nextTrip: TimeInterval, holdUntil: TimeInterval, dragPause: TimeInterval) -> TimeInterval {

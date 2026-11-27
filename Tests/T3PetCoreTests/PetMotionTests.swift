@@ -66,24 +66,53 @@ struct PetMotionTests {
         for state in [ThreadState.idle, .ready, .blocked, .sleeping, .needsInput] {
             let gate = MotionEligibility(state: state)
             #expect(!gate.allowsWander && !gate.allowsVisit())
-            #expect(gate.allowsVisit(manualState: state))
-            #expect(!gate.allowsVisit(manualState: .running))
+            #expect(gate.allowsVisit(manual: true) == (state != .needsInput))
         }
         for gate in [MotionEligibility(state: .running, visible: false),
                      MotionEligibility(state: .running, interacting: true),
                      MotionEligibility(state: .running, fullScreen: true),
                      MotionEligibility(state: .running, sameDisplay: false)] {
-            #expect(!gate.allowsWander && !gate.allowsVisit() && !gate.allowsVisit(manualState: .running))
+            #expect(!gate.allowsWander && !gate.allowsVisit() && !gate.allowsVisit(manual: true))
         }
         let warningGate = MotionEligibility(state: .running, warning: true)
-        #expect(!warningGate.allowsWander && !warningGate.allowsVisit() && warningGate.allowsVisit(manualState: .running))
+        #expect(!warningGate.allowsWander && !warningGate.allowsVisit() && warningGate.allowsVisit(manual: true))
         let noWander = MotionEligibility(state: .idle, wandering: false, visits: false)
-        #expect(!noWander.allowsWander && !noWander.allowsVisit() && noWander.allowsVisit(manualState: .idle))
+        #expect(!noWander.allowsWander && !noWander.allowsVisit() && noWander.allowsVisit(manual: true))
         let noVisits = MotionEligibility(state: .running, visits: false)
-        #expect(noVisits.allowsWander && !noVisits.allowsVisit() && noVisits.allowsVisit(manualState: .running))
+        #expect(noVisits.allowsWander && !noVisits.allowsVisit() && noVisits.allowsVisit(manual: true))
         let transition = MotionEligibility(state: .running, runningClip: false)
-        #expect(!transition.allowsWander && !transition.allowsVisit() && transition.allowsVisit(manualState: .running))
+        #expect(!transition.allowsWander && !transition.allowsVisit() && transition.allowsVisit(manual: true))
         #expect(MotionEligibility(state: .running).allowsVisit())
+    }
+
+    @Test func anObstructionRetriesOnlyADueOrActiveVisit() throws {
+        var random = SeededRandom(seed: 7)
+        var schedule = MotionSchedule()
+        schedule.arm(at: 100, hasStunts: false, hasFriends: true, using: &random)
+        let due = try #require(schedule.visitAt)
+        schedule.retryObstructedVisit(at: due - 1, wasVisiting: false, using: &random)
+        #expect(schedule.visitAt == due)
+        schedule.retryObstructedVisit(at: due, wasVisiting: false, using: &random)
+        let retry = try #require(schedule.visitAt)
+        #expect((10...20).contains(retry - due))
+        let started = schedule.takeVisit(at: retry)
+        #expect(started)
+        let abort = retry + 3
+        schedule.retryObstructedVisit(at: abort, wasVisiting: true, using: &random)
+        let next = try #require(schedule.visitAt)
+        schedule.arm(at: abort, hasStunts: false, hasFriends: true, using: &random)
+        #expect(schedule.visitAt == next && (10...20).contains(next - abort))
+    }
+
+    @Test func anOpenMenuDoesNotReplaceAnActiveManualVisit() {
+        var gate = MotionEligibility(state: .running, trackingMenu: true)
+        #expect(!gate.allowsWander && !gate.allowsVisit() && !gate.allowsVisit(manual: true))
+        #expect(gate.visitBlock(manual: true, continuing: true) == nil)
+        gate.interacting = true
+        #expect(gate.visitBlock(manual: true, continuing: true) != nil)
+        gate.interacting = false
+        gate.state = .needsInput
+        #expect(gate.visitBlock(manual: true, continuing: true) != nil)
     }
 
     @Test func usesWanderTuningButKeepsPointerRest() {

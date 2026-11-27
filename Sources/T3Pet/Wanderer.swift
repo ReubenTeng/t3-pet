@@ -19,7 +19,7 @@ final class Wanderer {
         let panels: FriendPanels
         let start: TimeInterval
         let display: CGRect
-        let manualState: ThreadState?
+        let manual: Bool
     }
 
     private enum Activity {
@@ -68,7 +68,7 @@ final class Wanderer {
     private var eligibility: MotionEligibility {
         MotionEligibility(state: panel.petView.state, wandering: Settings.wander, visits: Settings.friendVisits,
                           visible: panel.isVisible, interacting: panel.isInteracting, warning: panel.petView.hasWarning,
-                          fullScreen: fullScreen, runningClip: panel.petView.allowsWandering)
+                          fullScreen: fullScreen, runningClip: panel.petView.allowsWandering, trackingMenu: panel.trackingMenu)
     }
 
     func prepareToRun() {
@@ -84,7 +84,7 @@ final class Wanderer {
     func update() {
         let eligibility = eligibility
         if case let .visit(visit) = activity {
-            guard let reason = eligibility.visitBlock(manualState: visit.manualState) else { return }
+            guard let reason = visitBlock(visit) else { return }
             logSkip("Friend visit", reason)
             logFriendDebug("visit aborted in update: \(reason)")
             clearActivity()
@@ -160,31 +160,26 @@ final class Wanderer {
             logFriendDebug("callFriend(\(requested)) refused: no pet is loaded")
             return
         }
-        let time = now
-        let state = panel.petView.state
-        readWindows(at: time)
-        let currentEligibility = eligibility
-        logFriendDebug("callFriend(\(requested)) pet=\(pet.manifest.id) state=\(state) activity=\(activityDescription) screen=\(String(describing: panel.screen?.frame)) visible=\(String(describing: panel.screen?.visibleFrame)) frame=\(panel.frame) pointer=\(NSEvent.mouseLocation) frontWindows=\(windows.count) fullScreen=\(fullScreen) interacting=\(panel.isInteracting) warning=\(panel.petView.hasWarning)")
-        if let reason = currentEligibility.visitBlock(manualState: state) {
+        var currentEligibility = eligibility
+        currentEligibility.fullScreen = false
+        if let reason = currentEligibility.visitBlock(manual: true) {
             logSkip("Friend visit", reason)
             logFriendDebug("callFriend(\(requested)) refused by eligibility: \(reason)")
             return
         }
-        _ = startVisit(for: pet, scene: scene, manualState: state)
-    }
-
-    func logFriendDebug(_ message: String) {
-        guard friendLogging else { return }
-        friendLog.notice("\(message, privacy: .public)")
-    }
-
-    private var activityDescription: String {
-        switch activity {
-        case nil: "none"
-        case .trip: "trip"
-        case .stunt: "stunt"
-        case .visit: "visit"
+        guard let screen = panel.screen, hasFriend(excluding: pet) else { return }
+        let desktop = desktopWindows()
+        guard !isFullScreen(on: screen, desktop: desktop) else {
+            logFriendDebug("callFriend(\(requested)) refused: front window is full screen")
+            return
         }
+        _ = startVisit(for: pet, scene: scene, manual: true, windows: desktop.front)
+    }
+
+    private func logFriendDebug(_ message: @autoclosure () -> String) {
+        guard friendLogging else { return }
+        let text = message()
+        friendLog.notice("\(text, privacy: .public)")
     }
 
     private func logSkip(_ action: String, _ reason: String) {
@@ -239,7 +234,7 @@ final class Wanderer {
 
     private func startDueActivity(for pet: Pet, at time: TimeInterval) -> Bool {
         if Settings.friendVisits, motionSchedule.takeVisit(at: time) {
-            if startVisit(for: pet) { return true }
+            if startVisit(for: pet, windows: windows) { return true }
             motionSchedule.deferVisit(from: time, using: &random)
         }
         guard let name = motionSchedule.takeStunt(at: time, petID: pet.manifest.id, names: pet.stuntNames,
@@ -256,7 +251,7 @@ final class Wanderer {
         return true
     }
 
-    private func startVisit(for pet: Pet, scene: FriendScene? = nil, manualState: ThreadState? = nil) -> Bool {
+    private func startVisit(for pet: Pet, scene: FriendScene? = nil, manual: Bool = false, windows: [CGRect]) -> Bool {
         guard let screen = panel.screen else {
             logSkip("Friend visit", "pet has no display")
             logFriendDebug("startVisit refused: pet has no display")
@@ -274,26 +269,25 @@ final class Wanderer {
         let display = screen.frame
         let front = windows.map { $0.intersection(display) }.filter { !$0.isEmpty }
         let pointer = NSEvent.mouseLocation
-        let isManual = manualState != nil
         guard let plan = FriendScene.plan(preferred: scene, main: panel.frame, friendSize: size, display: display,
                                           visible: screen.visibleFrame, pointer: pointer, windows: front,
                                           mainInset: panel.petView.groundFraction * panel.frame.height,
                                           friendInset: panels.petView.groundFraction * size.height,
-                                          allowOverlap: isManual, using: &random) else {
+                                          allowOverlap: manual, using: &random) else {
             panels.close()
             logSkip("Friend visit", "no clear path")
-            logFriendDebug("startVisit refused: FriendScene.plan returned nil (visitor=\(visitor.manifest.id) size=\(size) frontOnDisplay=\(front) pointer=\(pointer))")
+            logFriendDebug("startVisit refused: no clear path")
             return false
         }
         clearActivity()
         let time = now
-        let visit = Visit(plan: plan, panels: panels, start: time, display: display, manualState: manualState)
+        let visit = Visit(plan: plan, panels: panels, start: time, display: display, manual: manual)
         activity = .visit(visit)
-        logFriendDebug("startVisit started: scene=\(plan.scene) visitor=\(visitor.manifest.id) size=\(size) duration=\(String(format: "%.2f", plan.duration))s manual=\(isManual)")
+        logFriendDebug("startVisit started: scene=\(plan.scene) duration=\(String(format: "%.2f", plan.duration))s manual=\(manual)")
         let moment = plan.moment(at: 0)
         moveMain(to: moment.main.origin, pointer: pointer)
         panel.petView.playMotionClip(moment.main.cue.clips, facing: moment.main.facing, start: time + moment.beat,
-                                     hidden: moment.hidesPets && !effects.isEmpty, overridesWarning: isManual)
+                                     hidden: moment.hidesPets && !effects.isEmpty, overridesWarning: manual)
         panels.show(moment, at: 0, start: time, mainFrame: panel.frame, display: display)
         scheduleFrames()
         return true
@@ -345,9 +339,7 @@ final class Wanderer {
     }
 
     private func advance(_ visit: Visit, at time: TimeInterval) {
-        var eligibility = eligibility
-        eligibility.sameDisplay = panel.screen?.frame == visit.display
-        if let reason = eligibility.visitBlock(manualState: visit.manualState) {
+        if let reason = visitBlock(visit) {
             logSkip("Friend visit", reason)
             logFriendDebug("visit aborted by eligibility: \(reason)")
             finish(at: time)
@@ -361,8 +353,7 @@ final class Wanderer {
         }
         let moment = visit.plan.moment(at: elapsed)
         let pointer = NSEvent.mouseLocation
-        let isManual = visit.manualState != nil
-        if !isManual {
+        if !visit.manual {
             let front = windows.map { $0.intersection(visit.display) }.filter { !$0.isEmpty }
             if pointerIsNear(pointer, from: panel.frame, to: moment.main.origin, in: visit.display)
                 || pointerIsNear(pointer, from: visit.panels.frame, to: moment.friend.origin, in: visit.display) {
@@ -374,14 +365,21 @@ final class Wanderer {
                   MotionPath.isClear(from: visit.panels.frame, to: moment.friend.origin, windows: front) else {
                 logSkip("Friend visit", "front window blocks the path")
                 logFriendDebug("visit aborted: front window blocks the path")
+                motionSchedule.retryObstructedVisit(at: time, wasVisiting: true, using: &random)
                 finish(at: time)
                 return
             }
         }
         moveMain(to: moment.main.origin, pointer: pointer)
         panel.petView.playMotionClip(moment.main.cue.clips, facing: moment.main.facing, start: visit.start + moment.beat,
-                                     hidden: moment.hidesPets && !effects.isEmpty, overridesWarning: isManual)
+                                     hidden: moment.hidesPets && !effects.isEmpty, overridesWarning: visit.manual)
         visit.panels.show(moment, at: elapsed, start: visit.start, mainFrame: panel.frame, display: visit.display)
+    }
+
+    private func visitBlock(_ visit: Visit) -> String? {
+        var current = eligibility
+        current.sameDisplay = panel.screen?.frame == visit.display
+        return current.visitBlock(manual: visit.manual, continuing: true)
     }
 
     private func pointerIsNear(_ pointer: CGPoint, from frame: CGRect, to origin: CGPoint,
@@ -408,6 +406,11 @@ final class Wanderer {
     }
 
     private func pauseNearPointer(at time: TimeInterval) {
+        let wasVisiting: Bool
+        if case let .visit(visit) = activity { wasVisiting = !visit.manual } else { wasVisiting = false }
+        if Settings.friendVisits {
+            motionSchedule.retryObstructedVisit(at: time, wasVisiting: wasVisiting, using: &random)
+        }
         let action = switch activity {
         case .trip, nil: "Trip"
         case .stunt: "Stunt"
@@ -470,35 +473,42 @@ final class Wanderer {
         let desktop = desktopWindows()
         windows = desktop.front
         let targetScreens = panel.screen.map { [$0] } ?? NSScreen.screens
-        let screens = targetScreens.map { screen in
-            var frame = screen.frame
-            frame.size.height -= screen.safeAreaInsets.top
-            return frame
-        }
-        fullScreen = WanderPlanner.isFullScreen(frontWindows: windows, screens: screens, menuBars: desktop.menuBars)
+        fullScreen = targetScreens.contains { isFullScreen(on: $0, desktop: desktop) }
     }
 
-    private func desktopWindows() -> (front: [CGRect], menuBars: [CGRect]) {
+    private struct DesktopWindows {
+        var front: [CGRect] = []
+        var normal: [CGRect] = []
+        var menuBars: [CGRect] = []
+    }
+
+    private func isFullScreen(on screen: NSScreen, desktop: DesktopWindows) -> Bool {
+        var safeFrame = screen.frame
+        safeFrame.size.height -= screen.safeAreaInsets.top
+        return WanderPlanner.topWindowIsFullScreen(windows: desktop.normal, screen: safeFrame, menuBars: desktop.menuBars)
+    }
+
+    private func desktopWindows() -> DesktopWindows {
         guard let primary = NSScreen.screens.first,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return ([], []) }
+                as? [[String: Any]] else { return DesktopWindows() }
         let owner = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let selfPID = ProcessInfo.processInfo.processIdentifier
         let menuBarLayer = Int(CGWindowLevelForKey(.mainMenuWindow))
-        var front: [CGRect] = []
-        var menuBars: [CGRect] = []
+        var desktop = DesktopWindows()
         for window in list {
-            guard window[kCGWindowAlpha as String] as? Double != 0,
+            guard let alpha = window[kCGWindowAlpha as String] as? Double, alpha > 0,
                   let layer = window[kCGWindowLayer as String] as? Int,
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), !rect.isEmpty else { continue }
             let appKit = WanderPlanner.appKitRect(from: rect, primaryHeight: primary.frame.height)
-            if layer == 0, let owner, owner != selfPID, window[kCGWindowOwnerPID as String] as? Int32 == owner {
-                front.append(appKit)
+            if layer == 0, let windowPID = window[kCGWindowOwnerPID as String] as? Int32, windowPID != selfPID {
+                desktop.normal.append(appKit)
+                if windowPID == owner { desktop.front.append(appKit) }
             } else if layer == menuBarLayer, window[kCGWindowOwnerName as String] as? String == "Window Server" {
-                menuBars.append(appKit)
+                desktop.menuBars.append(appKit)
             }
         }
-        return (front, menuBars)
+        return desktop
     }
 }

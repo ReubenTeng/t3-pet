@@ -2,12 +2,16 @@ import AppKit
 import ImageIO
 import T3PetCore
 
+private final class FriendOverlayPanel: PetOverlayPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 @MainActor
 final class FriendPanels {
     let petView: PetView
     private let friend: PetOverlayPanel
     private let friendContainer = NSView()
-    private let effect = PetOverlayPanel(size: CGSize(width: 1, height: 1))
+    private let effect = FriendOverlayPanel(size: CGSize(width: 1, height: 1))
     private let effectView = NSView()
     private let frames: [CGImage]
     private let friendSize: CGSize
@@ -19,7 +23,7 @@ final class FriendPanels {
         self.frames = frames
         friendSize = size
         frame = CGRect(origin: .zero, size: size)
-        friend = PetOverlayPanel(size: CGSize(width: 1, height: 1))
+        friend = FriendOverlayPanel(size: CGSize(width: 1, height: 1))
         friendContainer.wantsLayer = true
         friendContainer.clipsToBounds = true
         friendContainer.layer?.masksToBounds = true

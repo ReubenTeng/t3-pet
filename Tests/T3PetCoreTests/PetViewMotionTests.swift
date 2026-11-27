@@ -4,6 +4,17 @@ import Testing
 import T3PetCore
 
 struct PetViewMotionTests {
+    @MainActor @Test func theMainPanelKeepsAppKitsFrameConstraint() {
+        _ = NSApplication.shared
+        guard let screen = NSScreen.main else { return }
+        let main = PetPanel()
+        let reference = NSPanel(contentRect: main.frame, styleMask: main.styleMask, backing: .buffered, defer: false)
+        main.level = .normal
+        main.collectionBehavior = reference.collectionBehavior
+        let outside = main.frame.offsetBy(dx: screen.frame.minX - 48, dy: screen.frame.maxY + 48)
+        #expect(main.constrainFrameRect(outside, to: screen) == reference.constrainFrameRect(outside, to: screen))
+    }
+
     @MainActor @Test func aRealInputRequestReplacesMotionWithTheWave() throws {
         let library = PetLibrary(builtInDir: motionFixtures, userDir: motionFixtures.appendingPathComponent("absent"))
         let pet = try #require(library.reload().pets.first)
