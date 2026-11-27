@@ -44,7 +44,9 @@ final class Wanderer {
             return
         }
         guard timer == nil else { return }
-        schedule(max(0.001, max(nextTrip, dragPause) - now), repeats: false)
+        let time = now
+        if max(nextTrip, dragPause) <= time { rest() }
+        schedule(max(nextTrip, dragPause) - time, repeats: false)
     }
 
     func stop() {
@@ -122,9 +124,13 @@ final class Wanderer {
     }
 
     private func schedule(_ interval: TimeInterval, repeats: Bool) {
-        let timer = Timer(timeInterval: interval, repeats: repeats) { [weak self] _ in
+        timer?.invalidate()
+        let timer = Timer(timeInterval: interval, repeats: repeats) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
             MainActor.assumeIsolated {
-                guard let self else { return }
                 if repeats {
                     self.advance()
                 } else {
@@ -139,7 +145,12 @@ final class Wanderer {
     }
 
     private func isFullScreen(_ windows: [CGRect]) -> Bool {
-        WanderPlanner.isFullScreen(frontWindows: windows, screens: NSScreen.screens.map(\.frame))
+        let screens = NSScreen.screens.map { screen in
+            var frame = screen.frame
+            frame.size.height -= screen.safeAreaInsets.top
+            return frame
+        }
+        return WanderPlanner.isFullScreen(frontWindows: windows, screens: screens)
     }
 
     private func frontWindows() -> [CGRect] {
@@ -150,8 +161,9 @@ final class Wanderer {
         return windows.compactMap { window in
             guard window[kCGWindowOwnerPID as String] as? Int32 == owner,
                   window[kCGWindowLayer as String] as? Int == 0,
+                  window[kCGWindowAlpha as String] as? Double != 0,
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
-                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), !rect.isEmpty else { return nil }
             return WanderPlanner.appKitRect(from: rect, primaryHeight: primary.frame.height)
         }
     }

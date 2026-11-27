@@ -39,6 +39,27 @@ struct WanderPlannerTests {
                                          pointer: CGPoint(x: 120, y: 80), frontWindows: [], using: &random) == nil)
     }
 
+    @Test func noTargetWhenTheScreenCannotFitThePetAndMargins() {
+        var random = SeededRandom(seed: 4)
+        for width in [size.width - 1, size.width + 15] {
+            let smallScreen = CGRect(x: 0, y: 0, width: width, height: size.height + 16)
+            #expect(WanderPlanner.nextTarget(from: CGPoint(x: 8, y: 8), screen: smallScreen, petSize: size,
+                                             pointer: distantPointer, frontWindows: [], using: &random) == nil)
+        }
+    }
+
+    @Test func targetRespectsScaledMinimumDistance() throws {
+        var random = SeededRandom(seed: 15)
+        for _ in 0..<24 {
+            let target = try #require(WanderPlanner.nextTarget(from: origin, screen: screen, petSize: size,
+                                                               pointer: distantPointer, frontWindows: [], scale: 2, using: &random))
+            #expect(hypot(target.x - origin.x, target.y - origin.y) >= 160)
+        }
+        let tightScreen = CGRect(x: 0, y: 0, width: size.width + 20, height: size.height + 20)
+        #expect(WanderPlanner.nextTarget(from: CGPoint(x: 8, y: 8), screen: tightScreen, petSize: size,
+                                         pointer: distantPointer, frontWindows: [], using: &random) == nil)
+    }
+
     @Test func freeSpaceWinsOverTheFirstCoveredTarget() throws {
         var random = SeededRandom(seed: 7)
         let first = try #require(WanderPlanner.nextTarget(from: origin, screen: screen, petSize: size,
@@ -70,16 +91,28 @@ struct WanderPlannerTests {
                                          using: &random) == candidates.first)
     }
 
+    @Test func unionAreaCountsPartialAndTripleOverlapOnce() {
+        let windows = [CGRect(x: 0, y: 0, width: 6, height: 5),
+                       CGRect(x: 4, y: 2, width: 6, height: 5),
+                       CGRect(x: 2, y: 3, width: 5, height: 5)]
+        #expect(WanderPlanner.unionArea(windows) == 63)
+    }
+
     @Test func readyMustFinishBeforeWanderingAndOtherStatesBlockIt() {
-        #expect(WanderPlanner.canWander(state: .idle, displaying: .idle))
-        #expect(WanderPlanner.canWander(state: .ready, displaying: .idle))
-        #expect(!WanderPlanner.canWander(state: .ready, displaying: .ready))
+        #expect(WanderPlanner.canWander(state: .idle, displaying: .idle, warning: false))
+        #expect(WanderPlanner.canWander(state: .ready, displaying: .idle, warning: false))
+        #expect(!WanderPlanner.canWander(state: .ready, displaying: .ready, warning: false))
         for clip in [PetClipKey.enter, .warning, .sleeping] {
-            #expect(!WanderPlanner.canWander(state: .idle, displaying: clip))
+            #expect(!WanderPlanner.canWander(state: .idle, displaying: clip, warning: false))
         }
         for state in [ThreadState.running, .needsInput, .blocked, .sleeping] {
-            #expect(!WanderPlanner.canWander(state: state, displaying: .idle))
+            #expect(!WanderPlanner.canWander(state: state, displaying: .idle, warning: false))
         }
+    }
+
+    @Test func warningBlocksWanderingEvenWhenShowingIdle() {
+        #expect(!WanderPlanner.canWander(state: .idle, displaying: .idle, warning: true))
+        #expect(!WanderPlanner.canWander(state: .ready, displaying: .idle, warning: true))
     }
 
     @Test func facingFollowsHorizontalDirectionAndPointerStopsAtEightyPoints() {
@@ -124,7 +157,19 @@ struct WanderPlannerTests {
         #expect(WanderPlanner.appKitRect(from: quartz, primaryHeight: primary.height) == secondary)
         #expect(WanderPlanner.appKitRect(from: CGRect(x: 20, y: 930, width: 80, height: 40), primaryHeight: 900)
                 == CGRect(x: 20, y: -70, width: 80, height: 40))
+        let aboveLeft = CGRect(x: -1280, y: -1024, width: 1280, height: 1024)
+        #expect(WanderPlanner.appKitRect(from: aboveLeft, primaryHeight: primary.height)
+                == CGRect(x: -1280, y: 900, width: 1280, height: 1024))
         #expect(WanderPlanner.isFullScreen(frontWindows: [secondary], screens: [primary, secondary]))
         #expect(!WanderPlanner.isFullScreen(frontWindows: [primary.insetBy(dx: 0, dy: 24)], screens: [primary, secondary]))
+    }
+
+    @Test func fullScreenCheckAllowsTheNotchAndTwoPointTolerance() {
+        let screen = CGRect(x: -1600, y: 100, width: 1600, height: 1000)
+        let safeScreen = CGRect(x: -1600, y: 100, width: 1600, height: 968)
+        let window = safeScreen.insetBy(dx: 2, dy: 2)
+        #expect(!WanderPlanner.isFullScreen(frontWindows: [window], screens: [screen]))
+        #expect(WanderPlanner.isFullScreen(frontWindows: [window], screens: [safeScreen]))
+        #expect(!WanderPlanner.isFullScreen(frontWindows: [safeScreen.insetBy(dx: 3, dy: 2)], screens: [safeScreen]))
     }
 }

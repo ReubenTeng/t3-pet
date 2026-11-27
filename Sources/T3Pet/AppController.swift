@@ -182,8 +182,8 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
 
     func applicationWillTerminate(_ notification: Notification) {
         stopPolling()
-        panel.wanderer.stop()
         tray.dismiss()
+        panel.wanderer.stop()
         hotkey?.stop()
         for (center, observer) in observers { center.removeObserver(observer) }
     }

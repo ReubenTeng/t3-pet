@@ -1,13 +1,13 @@
 import Foundation
 
 public enum WanderPlanner {
-    public enum Facing: Equatable { case left, right }
+    public enum Facing: Equatable, Sendable { case left, right }
 
     public static let firstDelay: TimeInterval = 20
     public static let dropDelay: TimeInterval = 120
 
-    public static func canWander(state: ThreadState, displaying clip: PetClipKey) -> Bool {
-        (state == .idle || state == .ready) && clip == .idle
+    public static func canWander(state: ThreadState, displaying clip: PetClipKey, warning: Bool) -> Bool {
+        !warning && (state == .idle || state == .ready) && clip == .idle
     }
 
     public static func nextTarget(from origin: CGPoint, screen: CGRect, petSize: CGSize, pointer: CGPoint,
@@ -76,7 +76,10 @@ public enum WanderPlanner {
     }
 
     public static func isFullScreen(frontWindows: [CGRect], screens: [CGRect]) -> Bool {
-        screens.contains { screen in frontWindows.contains { $0.contains(screen) } }
+        screens.contains { screen in
+            let coverage = screen.insetBy(dx: 2, dy: 2)
+            return !coverage.isEmpty && frontWindows.contains { $0.contains(coverage) }
+        }
     }
 
     private static func isNear(_ point: CGPoint, rect: CGRect, within distance: CGFloat) -> Bool {
@@ -85,7 +88,7 @@ public enum WanderPlanner {
         return hypot(dx, dy) <= distance
     }
 
-    private static func unionArea(_ rects: [CGRect]) -> CGFloat {
+    static func unionArea(_ rects: [CGRect]) -> CGFloat {
         let edges = Set(rects.flatMap { [$0.minX, $0.maxX] }).sorted()
         return zip(edges, edges.dropFirst()).reduce(0) { area, span in
             let (left, right) = span

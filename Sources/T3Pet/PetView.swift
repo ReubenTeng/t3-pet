@@ -29,14 +29,12 @@ final class PetView: NSView {
 
         func contains(_ point: CGPoint, in bounds: CGRect, mirrored: Bool) -> Bool {
             guard bounds.contains(point), !bounds.isEmpty else { return false }
-            let xRatio = (point.x - bounds.minX) / bounds.width
-            let yRatio = (point.y - bounds.minY) / bounds.height
-            if let textRect { return textRect.contains(CGPoint(x: xRatio, y: yRatio)) }
+            let normalized = CGPoint(x: (point.x - bounds.minX) / bounds.width,
+                                     y: (point.y - bounds.minY) / bounds.height)
+            if let textRect { return textRect.contains(normalized) }
             guard let pixels else { return false }
-            let index = min(image.width - 1, Int(xRatio * CGFloat(image.width)))
-            let column = mirrored ? image.width - 1 - index : index
-            let row = max(0, image.height - 1 - Int(yRatio * CGFloat(image.height)))
-            return pixels[row * stride + column * 4 + 3] >= 26
+            return SpriteHitTest.contains(normalized, pixels: pixels, width: image.width, height: image.height,
+                                          stride: stride, mirrored: mirrored)
         }
     }
 
@@ -161,7 +159,7 @@ final class PetView: NSView {
                 clipStart += duration
             }
         }
-        if !reduceMotion, key == .idle || key == .ready {
+        if key == .idle || key == .ready {
             let duration: TimeInterval
             if key == .idle {
                 duration = 600
@@ -190,7 +188,7 @@ final class PetView: NSView {
             }
         }
 
-        let eligible = WanderPlanner.canWander(state: state, displaying: key)
+        let eligible = WanderPlanner.canWander(state: state, displaying: key, warning: warningStart != nil)
         if eligible, let walkStart {
             key = .walk
             clipStart = walkStart

@@ -8,7 +8,10 @@ final class PetPanel: NSPanel {
     var onHover: ((Bool) -> Void)?
     var onContextMenu: ((NSEvent) -> Void)?
     private(set) lazy var wanderer = Wanderer(panel: self)
-    var isInteracting: Bool { press != nil || trackingMenu }
+    var isInteracting: Bool { press != nil || trackingMenu || isTrayVisible }
+    var isTrayVisible = false {
+        didSet { if oldValue != isTrayVisible { wanderer.update() } }
+    }
 
     private var preferredSize = CGSize(width: 64, height: 64)
     private var globalMouse: Any?

@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor
 final class TrayPanel: NSPanel {
+    private weak var pet: PetPanel?
     private var globalMonitor: Any?
     private var localMonitor: Any?
 
@@ -34,7 +35,9 @@ final class TrayPanel: NSPanel {
         host.sizingOptions = []
         contentView = host
         setFrame(CGRect(origin: origin, size: size), display: false)
+        self.pet = pet
         makeKeyAndOrderFront(nil)
+        pet.isTrayVisible = true
 
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
@@ -44,7 +47,7 @@ final class TrayPanel: NSPanel {
             guard let self else { return event }
             if event.type == .keyDown {
                 if event.keyCode == 53, isKeyWindow { dismiss(); return nil }
-            } else if event.window !== self && !(event.window === pet && event.type == .leftMouseDown) {
+            } else if event.window !== self && !(event.window === self.pet && event.type == .leftMouseDown) {
                 dismiss()
             }
             return event
@@ -58,5 +61,7 @@ final class TrayPanel: NSPanel {
         localMonitor = nil
         orderOut(nil)
         contentView = nil
+        pet?.isTrayVisible = false
+        pet = nil
     }
 }
