@@ -47,18 +47,34 @@ public final class PetLibrary: Sendable {
         if let size = manifest.size, (size.count != 2 || size.contains(where: { $0 <= 0 })) {
             throw InvalidPet(reason: "size must have two positive dimensions")
         }
-        var clips: [PetClipKey: (PetFrames, ClipSpec)] = [:]
-        for key in PetClipKey.allCases {
-            guard let spec = manifest.states[key.rawValue] else { continue }
-            guard spec.fps.isFinite && spec.fps > 0 else { throw InvalidPet(reason: "\(key.rawValue): fps must be positive") }
-            let frames = switch manifest.kind {
-            case .sprite: try loadSprite(spec, size: manifest.size, folder: folder)
-            case .ascii: try loadASCII(spec, state: key, folder: folder)
+        var clips: [String: (PetFrames, ClipSpec)] = [:]
+        for (name, spec) in manifest.states {
+            do {
+                guard spec.fps.isFinite && spec.fps > 0 else { throw InvalidPet(reason: "\(name): fps must be positive") }
+                let frames = switch manifest.kind {
+                case .sprite: try loadSprite(spec, size: manifest.size, folder: folder)
+                case .ascii: try loadASCII(spec, state: name, folder: folder)
+                }
+                clips[name] = (frames, spec)
+            } catch {
+                if PetClipKey(rawValue: name) != nil { throw error }
+                NSLog("T3 Pet: Ignored state %@ in %@", name, manifest.id)
             }
-            clips[key] = (frames, spec)
         }
-        guard let idle = clips[.idle] else { throw InvalidPet(reason: "missing required state idle") }
-        return Pet(manifest: manifest, folder: folder, clips: clips, idle: idle)
+        guard let idle = clips[PetClipKey.idle.rawValue] else { throw InvalidPet(reason: "missing required state idle") }
+        return Pet(manifest: manifest, folder: folder, clips: clips, idle: idle, stuntNames: validStunts(manifest, clips: clips))
+    }
+
+    private func validStunts(_ manifest: PetManifest, clips: [String: (PetFrames, ClipSpec)]) -> [String] {
+        var seen: Set<String> = []
+        return (manifest.stunts ?? []).filter { name in
+            guard seen.insert(name).inserted else { return false }
+            guard let (frames, spec) = clips[name], !spec.loop, (Double(frames.count) / spec.fps).isFinite else {
+                NSLog("T3 Pet: Ignored stunt %@ in %@: no valid one-shot clip", name, manifest.id)
+                return false
+            }
+            return true
+        }
     }
 
     private func loadSprite(_ spec: ClipSpec, size: [Int]?, folder: URL) throws -> PetFrames {
@@ -81,7 +97,7 @@ public final class PetLibrary: Sendable {
         return .sprite(sheet: url, frameSize: CGSize(width: size[0], height: size[1]), count: count)
     }
 
-    private func loadASCII(_ spec: ClipSpec, state: PetClipKey, folder: URL) throws -> PetFrames {
+    private func loadASCII(_ spec: ClipSpec, state: String, folder: URL) throws -> PetFrames {
         let frames: [String]
         switch spec.frames {
         case let .inline(values): frames = values
@@ -102,7 +118,7 @@ public final class PetLibrary: Sendable {
             frames = groups
         }
         guard !frames.isEmpty, frames.allSatisfy({ !$0.isEmpty }), (spec.count ?? frames.count) == frames.count else {
-            throw InvalidPet(reason: "\(state.rawValue): missing ASCII frames or mismatched frame count")
+            throw InvalidPet(reason: "\(state): missing ASCII frames or mismatched frame count")
         }
         return .ascii(frames)
     }

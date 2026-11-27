@@ -39,12 +39,14 @@ public enum WanderPlanner {
         return best?.target
     }
 
-    public static func restDuration(pointerNearby: Bool = false, using random: inout some RandomNumberGenerator) -> TimeInterval {
-        .random(in: pointerNearby ? 2...4 : 0.5...2, using: &random)
+    public static func restDuration(pointerNearby: Bool = false, tuning: WanderTuning = WanderTuning(),
+                                    using random: inout some RandomNumberGenerator) -> TimeInterval {
+        .random(in: pointerNearby ? 2...4 : tuning.pauseMin...tuning.pauseMax, using: &random)
     }
 
-    public static func tripDuration(from origin: CGPoint, to target: CGPoint, scale: CGFloat) -> TimeInterval {
-        hypot(target.x - origin.x, target.y - origin.y) / (40 * scale)
+    public static func tripDuration(from origin: CGPoint, to target: CGPoint, scale: CGFloat,
+                                    speed: Double = 40) -> TimeInterval {
+        hypot(target.x - origin.x, target.y - origin.y) / (speed * scale)
     }
 
     public static func facing(from origin: CGPoint, toward target: CGPoint, keeping current: Facing) -> Facing {

@@ -23,6 +23,7 @@ struct PetManifestTests {
         #expect(manifest.states["idle"]?.frames == .file("idle.png"))
         #expect(manifest.states["running"]?.fps == 12)
         #expect(manifest.states.count == 6)
+        #expect(manifest.wander == nil && manifest.stunts == nil)
     }
 
     @Test func decodesInlineFrames() throws {
@@ -48,4 +49,35 @@ struct PetManifestTests {
         guard case let .ascii(frames) = pet.clip(for: .idle).0 else { Issue.record("Expected ASCII frames"); return }
         #expect(frames == ["(o.o)", "(-.-)"])
     }
+
+    @Test func readsMotionOptionsAndExtraStates() throws {
+        let library = PetLibrary(builtInDir: motionFixtures, userDir: motionFixtures.appendingPathComponent("absent"))
+        let loaded = library.reload()
+        let pet = try #require(loaded.pets.first)
+        #expect(loaded.issues.isEmpty)
+        #expect(pet.manifest.wander == WanderTuning(speed: 120, pauseMin: 0.2, pauseMax: 0.8))
+        #expect(pet.manifest.stunts == ["kick", "missing", "backflip", "kick", "idle"])
+        #expect(pet.stuntNames == ["kick", "backflip"])
+        #expect(pet.exactClip(named: "kick")?.1.travel == 200)
+        #expect(pet.exactClip(named: "backflip")?.1.travel == nil)
+        #expect(pet.exactClip(named: "custom")?.1.frames == .inline(["extra"]))
+        #expect(pet.exactClip(named: "dance") != nil && pet.exactClip(named: "fight") != nil)
+        #expect(pet.exactClip(named: "missing") == nil)
+    }
+
+    @Test func clampsWanderOptionsAndUsesDefaultsForOmittedFields() throws {
+        func decode(_ json: String) throws -> WanderTuning {
+            try JSONDecoder().decode(WanderTuning.self, from: Data(json.utf8))
+        }
+        let high = try decode(#"{"speed": 999, "pauseMin": 60, "pauseMax": -2}"#)
+        #expect(high.speed == 300 && high.pauseMin == 30 && high.pauseMax == 30)
+        let low = try decode(#"{"speed": -5, "pauseMin": -2, "pauseMax": 100}"#)
+        #expect(low.speed == 10 && low.pauseMin == 0 && low.pauseMax == 30)
+        let partial = try decode(#"{"pauseMin": 5}"#)
+        #expect(partial.speed == 40 && partial.pauseMin == 5 && partial.pauseMax == 5)
+        #expect(partial.speed(atSizeScale: 2) == 80)
+        #expect(high.speed(atSizeScale: 2) == 300)
+    }
 }
+
+let motionFixtures = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/motion-pets")

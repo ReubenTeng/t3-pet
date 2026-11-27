@@ -1,0 +1,17 @@
+{
+  "id": "performer",
+  "name": "Performer",
+  "kind": "ascii",
+  "wander": { "speed": 120, "pauseMin": 0.2, "pauseMax": 0.8 },
+  "stunts": ["kick", "missing", "backflip", "kick", "idle"],
+  "states": {
+    "idle": { "frames": ["idle"], "fps": 1, "loop": true },
+    "enter": { "frames": ["enter"], "fps": 0.1, "loop": false },
+    "needs_input": { "frames": ["wave"], "fps": 1, "loop": true },
+    "kick": { "frames": ["ready", "kick"], "fps": 4, "loop": false, "travel": 200 },
+    "backflip": { "frames": ["flip"], "fps": 2, "loop": false },
+    "dance": { "frames": ["tap"], "fps": 2, "loop": true },
+    "fight": { "frames": ["pow"], "fps": 2, "loop": true },
+    "custom": { "frames": ["extra"], "fps": 1, "loop": true }
+  }
+}
