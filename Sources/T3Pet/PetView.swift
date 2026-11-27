@@ -56,7 +56,7 @@ final class PetView: NSView {
     private var frameInterval: TimeInterval?
     private var transitionTimer: Timer?
     private var transitionDeadline: TimeInterval?
-    private var state: ThreadState = .idle
+    private(set) var state: ThreadState = .idle
     private var stateStart = ProcessInfo.processInfo.systemUptime
     private var warningStart: TimeInterval?
     private var showEnter = false
@@ -189,7 +189,7 @@ final class PetView: NSView {
         }
 
         let eligible = WanderPlanner.canWander(state: state, displaying: key, warning: warningStart != nil)
-        if eligible, let walkStart, key == .idle || pet.manifest.states[PetClipKey.walk.rawValue] != nil {
+        if eligible, let walkStart, pet.manifest.states[PetClipKey.walk.rawValue] != nil {
             key = .walk
             clipStart = walkStart
         }

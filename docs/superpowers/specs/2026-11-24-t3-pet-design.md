@@ -114,15 +114,15 @@ Each limit shows: provider, window name (5-hour / weekly), percent bar, reset ti
 
 - Borderless, transparent, non-activating `NSPanel` (`.nonactivatingPanel`), level `.floating` or higher, `collectionBehavior` = `.canJoinAllSpaces`, `.fullScreenAuxiliary`, `.stationary`.
 - Clicks pass through transparent pixels. Only the pet sprite and its badge take clicks.
-- Drag to move. The pet saves its position after a drop or a walk. If its screen is gone, move it to the bottom right of the main screen.
+- Drag to move. The pet saves its position after a drop. At the end of a walk, it saves at most once every 30 seconds. It also saves any unsaved movement when it leaves Running. If its screen is gone, move it to the bottom right of the main screen.
 - No Dock icon (`LSUIElement`). A menu bar item has: Show/Hide pet, Choose pet, Pet size (S/M/L), Wander, Open pets folder, Launch at login, Quit.
 
 ### Interaction (parity with Codex where it fits a read-only pet)
 
 - Hover or click: open the tray next to the pet. Click outside or Escape: close it.
 - Right-click: menu with Hide pet, Choose pet, Pet size, and Wander.
-- Wander: the pet can walk when idle, when threads run, or after the Ready clip plays once. The first walk can start 5 seconds after the pet appears. The pet rests for 5 to 20 seconds between walks. If a rest ends while the pet cannot walk, it starts a new rest when it can walk again.
-- The pet stays on the current screen and stops when the pointer comes near. A drop stops walks for two minutes. A thread that needs input stops the walk and starts the wave.
+- Wander: the pet walks only in Running. The first walk can start about one second after the pet enters Running. The pet rests for 0.5 to 2 seconds between walks. When it leaves Running, it stops at once and plays the new state clip in place.
+- The pet stays on the current screen. When the pointer comes near, the pet stops for 2 to 4 seconds before it tries again. A drop stops walks for two minutes. A thread that needs input stops the walk and starts the wave.
 - While a thread runs, the pet shows `walk` during a trip and `running` at rest. If there is no `walk` clip, the pet shows `running` during the trip too.
 - A small badge on the pet shows the count of threads in Needs input.
 - Optional macOS notification when a thread enters Needs input (setting, default off; T3 already has notifications).

@@ -548,7 +548,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     }
 
     private func updatePetState() {
-        panel.petView.setState(snapshot.petState, needsInputCount: snapshot.needsInputCount, warning: warning)
+        panel.setState(snapshot.petState, needsInputCount: snapshot.needsInputCount, warning: warning)
     }
 }
 

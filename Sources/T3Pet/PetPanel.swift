@@ -14,6 +14,8 @@ final class PetPanel: NSPanel {
     }
 
     private var preferredSize = CGSize(width: 64, height: 64)
+    private var hasPlaced = false
+    private var preferredOrigin: CGPoint? { hasPlaced ? frame.origin : Settings.origin }
     private var globalMouse: Any?
     private var localMouse: Any?
     private var press: (mouse: CGPoint, origin: CGPoint)?
@@ -55,12 +57,19 @@ final class PetPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    func setState(_ state: ThreadState, needsInputCount: Int, warning: Bool) {
+        let previous = petView.state
+        if state == .running, previous != .running { wanderer.prepareToRun() }
+        petView.setState(state, needsInputCount: needsInputCount, warning: warning)
+        if previous == .running, state != .running { wanderer.saveWalkOrigin() }
+    }
+
     func resize(for pet: Pet) {
         wanderer.stop()
         let size = pet.manifest.size ?? [96, 84]
         let scale = CGFloat(pet.manifest.scale ?? 1) * Settings.petSize.scale
         preferredSize = CGSize(width: CGFloat(size[0]) * scale, height: CGFloat(size[1]) * scale)
-        place(saved: isVisible ? frame.origin : Settings.origin)
+        place(saved: preferredOrigin)
         wanderer.update()
     }
 
@@ -89,6 +98,7 @@ final class PetPanel: NSPanel {
             Placement.clampedOrigin(saved: nil, petSize: size, screens: [], main: bounds)
         }
         setFrame(CGRect(origin: origin, size: size), display: false)
+        hasPlaced = true
         updateMouse()
     }
 
@@ -97,7 +107,7 @@ final class PetPanel: NSPanel {
         wanderer.stop()
         place(saved: frame.origin)
         if press != nil { press = (NSEvent.mouseLocation, frame.origin) }
-        Settings.origin = frame.origin
+        wanderer.saveOrigin()
         wanderer.update()
     }
 
@@ -108,8 +118,7 @@ final class PetPanel: NSPanel {
 
     func show() {
         guard !isVisible else { return }
-        place(saved: Settings.origin)
-        wanderer.prepareToShow()
+        place(saved: preferredOrigin)
         orderFrontRegardless()
         petView.setRunning(true)
         globalMouse = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
@@ -171,7 +180,7 @@ final class PetPanel: NSPanel {
         if dragging {
             dragging = false
             place(saved: frame.origin)
-            Settings.origin = frame.origin
+            wanderer.saveOrigin()
             wanderer.dropped()
         } else {
             updateMouse()

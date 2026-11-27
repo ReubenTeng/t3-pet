@@ -98,16 +98,11 @@ struct WanderPlannerTests {
         #expect(WanderPlanner.unionArea(windows) == 63)
     }
 
-    @Test func readyMustFinishBeforeWanderingAndOtherStatesBlockIt() {
-        #expect(WanderPlanner.canWander(state: .idle, displaying: .idle, warning: false))
-        #expect(WanderPlanner.canWander(state: .ready, displaying: .idle, warning: false))
-        #expect(!WanderPlanner.canWander(state: .ready, displaying: .ready, warning: false))
-        for clip in [PetClipKey.enter, .warning, .sleeping] {
-            #expect(!WanderPlanner.canWander(state: .idle, displaying: clip, warning: false))
-        }
-        for state in [ThreadState.needsInput, .blocked, .sleeping] {
-            #expect(!WanderPlanner.canWander(state: state, displaying: .idle, warning: false))
-            #expect(!WanderPlanner.canWander(state: state, displaying: PetClipKey.for(state), warning: false))
+    @Test func onlyRunningCanWander() {
+        for state in [ThreadState.idle, .ready, .needsInput, .blocked, .sleeping] {
+            for clip in PetClipKey.allCases {
+                #expect(!WanderPlanner.canWander(state: state, displaying: clip, warning: false))
+            }
         }
     }
 
@@ -117,8 +112,6 @@ struct WanderPlannerTests {
     }
 
     @Test func warningBlocksWanderingEvenWhenShowingAnEligibleClip() {
-        #expect(!WanderPlanner.canWander(state: .idle, displaying: .idle, warning: true))
-        #expect(!WanderPlanner.canWander(state: .ready, displaying: .idle, warning: true))
         #expect(!WanderPlanner.canWander(state: .running, displaying: .running, warning: true))
     }
 
@@ -153,12 +146,15 @@ struct WanderPlannerTests {
                                                        frontWindows: [], using: &second))
             let rest = WanderPlanner.restDuration(using: &first)
             #expect(rest == WanderPlanner.restDuration(using: &second))
-            #expect((5...20).contains(rest))
+            #expect((0.5...2).contains(rest))
+            let pointerRest = WanderPlanner.restDuration(pointerNearby: true, using: &first)
+            #expect(pointerRest == WanderPlanner.restDuration(pointerNearby: true, using: &second))
+            #expect((2...4).contains(pointerRest))
         }
     }
 
-    @Test func firstWalkWaitsFiveSecondsAndDropPausesTwoMinutes() {
-        #expect(WanderPlanner.firstDelay == 5)
+    @Test func firstWalkWaitsOneSecondAndDropPausesTwoMinutes() {
+        #expect(WanderPlanner.firstDelay == 1)
         #expect(WanderPlanner.dropDelay == 120)
     }
 

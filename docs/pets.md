@@ -163,7 +163,7 @@ T3 Pet recognizes the following state keys:
 | `blocked` | A run failed or the T3 data source returned an error. |
 | `warning` | Usage plan limit is at 90% or higher (played periodically as an alert). |
 | `sleeping` | T3 Code is not running. |
-| `walk` | Optional sprite clip for movement across the desktop. |
+| `walk` | Optional sprite clip for movement while an agent is working. |
 | `enter` | Optional one-shot transition clip played when switching states (`"loop": false`). |
 
 Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls back as follows:
@@ -176,7 +176,7 @@ Only `idle` is strictly required. If a pet omits any other state, T3 Pet falls b
 | `blocked` | `idle` |
 | `sleeping` | `idle` |
 | `running` | `idle` |
-| `walk` | `running` while a thread runs, `idle` at other times |
+| `walk` | `running` (then `idle` if `running` is also missing) |
 | `enter` | Cuts directly to the target state |
 
 > If macOS **Reduce Motion** is enabled, T3 Pet renders frame `0` of the active state without animating.

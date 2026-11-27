@@ -17,13 +17,16 @@ final class Wanderer {
     private var nextTrip: TimeInterval = 0
     private var dragPause: TimeInterval = 0
     private var nextWindowCheck: TimeInterval = 0
+    private let retryDelay: TimeInterval = 5
+    private var lastOriginSave: TimeInterval = -.infinity
+    private var originNeedsSave = false
     private var facing = WanderPlanner.Facing.right
 
     init(panel: PetPanel) { self.panel = panel }
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    func prepareToShow() {
+    func prepareToRun() {
         nextTrip = now + WanderPlanner.firstDelay
     }
 
@@ -44,9 +47,7 @@ final class Wanderer {
             return
         }
         guard timer == nil else { return }
-        let time = now
-        if max(nextTrip, dragPause) <= time { rest() }
-        schedule(max(nextTrip, dragPause) - time, repeats: false)
+        schedule(max(0.001, max(nextTrip, dragPause) - now), repeats: false)
     }
 
     func stop() {
@@ -54,15 +55,24 @@ final class Wanderer {
         timer = nil
         guard trip != nil else { return }
         trip = nil
-        Settings.origin = panel.frame.origin
-        rest()
+        if now - lastOriginSave >= 30 { saveWalkOrigin() }
         panel.petView.setWalking(false, facing: facing)
+    }
+
+    func saveWalkOrigin() {
+        if originNeedsSave { saveOrigin() }
+    }
+
+    func saveOrigin() {
+        Settings.origin = panel.frame.origin
+        lastOriginSave = now
+        originNeedsSave = false
     }
 
     func checkFrontWindow() {
         guard trip != nil else { return }
         nextWindowCheck = now + 1
-        if isFullScreen(frontWindows()) { finishTrip() }
+        if isFullScreen(frontWindows()) { finishTrip(rest: retryDelay) }
     }
 
     private func startTrip() {
@@ -70,10 +80,13 @@ final class Wanderer {
         let frame = panel.frame
         let pointer = NSEvent.mouseLocation
         let scale = Settings.petSize.scale
-        guard !WanderPlanner.shouldStop(for: pointer, petRect: frame), let screen = panel.screen,
+        guard !WanderPlanner.shouldStop(for: pointer, petRect: frame) else {
+            pause(for: WanderPlanner.restDuration(pointerNearby: true, using: &random))
+            return
+        }
+        guard let screen = panel.screen,
               let target = target(on: screen, from: frame, pointer: pointer, scale: scale) else {
-            rest()
-            update()
+            pause(for: retryDelay)
             return
         }
 
@@ -103,24 +116,26 @@ final class Wanderer {
         if WanderPlanner.shouldStop(for: pointer, petRect: frame)
             || WanderPlanner.shouldStop(for: pointer, petRect: CGRect(origin: origin, size: frame.size)) {
             facing = WanderPlanner.facing(from: CGPoint(x: frame.midX, y: frame.midY), toward: pointer, keeping: facing)
-            finishTrip()
+            finishTrip(rest: WanderPlanner.restDuration(pointerNearby: true, using: &random))
             return
         }
         if time >= nextWindowCheck {
             checkFrontWindow()
             guard self.trip != nil else { return }
         }
+        if origin != frame.origin { originNeedsSave = true }
         panel.moveForWander(to: origin, pointer: pointer)
-        if progress >= 1 { finishTrip() }
+        if progress >= 1 { finishTrip(rest: WanderPlanner.restDuration(using: &random)) }
     }
 
-    private func finishTrip() {
+    private func finishTrip(rest: TimeInterval) {
         stop()
-        update()
+        pause(for: rest)
     }
 
-    private func rest() {
-        nextTrip = now + WanderPlanner.restDuration(using: &random)
+    private func pause(for delay: TimeInterval) {
+        nextTrip = now + delay
+        update()
     }
 
     private func schedule(_ interval: TimeInterval, repeats: Bool) {

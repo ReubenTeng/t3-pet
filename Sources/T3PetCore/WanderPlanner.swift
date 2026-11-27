@@ -3,16 +3,11 @@ import Foundation
 public enum WanderPlanner {
     public enum Facing: Equatable, Sendable { case left, right }
 
-    public static let firstDelay: TimeInterval = 5
+    public static let firstDelay: TimeInterval = 1
     public static let dropDelay: TimeInterval = 120
 
     public static func canWander(state: ThreadState, displaying clip: PetClipKey, warning: Bool) -> Bool {
-        guard !warning else { return false }
-        switch state {
-        case .idle, .ready: return clip == .idle
-        case .running: return clip == .running
-        case .needsInput, .blocked, .sleeping: return false
-        }
+        state == .running && clip == .running && !warning
     }
 
     public static func nextTarget(from origin: CGPoint, screen: CGRect, petSize: CGSize, pointer: CGPoint,
@@ -44,8 +39,8 @@ public enum WanderPlanner {
         return best?.target
     }
 
-    public static func restDuration(using random: inout some RandomNumberGenerator) -> TimeInterval {
-        .random(in: 5...20, using: &random)
+    public static func restDuration(pointerNearby: Bool = false, using random: inout some RandomNumberGenerator) -> TimeInterval {
+        .random(in: pointerNearby ? 2...4 : 0.5...2, using: &random)
     }
 
     public static func tripDuration(from origin: CGPoint, to target: CGPoint, scale: CGFloat) -> TimeInterval {

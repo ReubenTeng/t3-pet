@@ -36,7 +36,7 @@ Hover over the pet or click it to open the tray. The tray lists the threads that
 
 Click a thread in the tray to open it in T3 Code.
 
-The pet takes short walks on its screen when idle, or after the Ready animation. When a thread needs input, the pet stops and waves.
+The pet walks on its screen only while an agent is working. When a thread needs input, the pet stops and waves. When work is ready, the pet celebrates in place.
 
 ## Install
 
@@ -63,7 +63,7 @@ If the token is expired, the tray shows "open Claude Code to refresh". Use Claud
 - **Show or hide the pet:** press Option+Shift+P, or use the paw menu.
 - **Open the next waiting thread:** press Option+Shift+O to open the thread that has waited the longest.
 - **Move the pet:** drag it. The pet saves its position and stays there for two minutes.
-- **Let the pet walk:** with **Wander** on, the pet can walk when idle, when threads run, or after the Ready animation. The first walk can start 5 seconds after the pet appears. Rests last 5 to 20 seconds.
+- **Let the pet walk:** with **Wander** on, the pet can start walking about one second after it enters Running. It rests for 0.5 to 2 seconds between walks. If the pointer comes near, it stops for 2 to 4 seconds before it tries again.
 - **Keep the pet in one place:** turn off **Wander** in the paw menu. With macOS Reduce Motion on, **Wander** is off by default.
 - **Change the pet or its size:** use the paw menu, or right-click the pet.
 - **Notifications:** select **Notify When Input Needed** in the paw menu to get a notification when a thread starts to wait for you.
