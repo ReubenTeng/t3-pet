@@ -176,6 +176,13 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.panel.wanderer.checkFrontWindow() }
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.panel.wanderer.checkFrontWindow() }
         observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in self?.panel.screenParametersChanged() }
+        let friendObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("dev.t3pet.T3Pet.callFriend"), object: nil, queue: .main
+        ) { [weak self] notification in
+            let sceneName = notification.object as? String
+            MainActor.assumeIsolated { self?.handleCallFriendNotification(sceneName) }
+        }
+        observers.append((DistributedNotificationCenter.default(), friendObserver))
         panel.petView.updateMotion()
         if claude == nil { limits[.claude] = .noData("Disabled for this run") }
         reloadPets()
@@ -258,9 +265,24 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
     func callFriend(scene: FriendScene?) {
         cancelHoverTimer()
         tray.dismiss()
-        DispatchQueue.main.async { [weak self] in
+        panel.performAfterMenu { [weak self] in
+            self?.cancelHoverTimer()
+            self?.tray.dismiss()
             self?.panel.wanderer.callFriend(scene: scene)
         }
+    }
+
+    private func handleCallFriendNotification(_ raw: String?) {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty || trimmed.lowercased() == "random" || trimmed.lowercased() == "surprise" {
+            callFriend(scene: nil)
+            return
+        }
+        guard let scene = FriendScene.parse(trimmed) else {
+            panel.wanderer.logFriendDebug("Ignored callFriend notification with unknown scene '\(trimmed)'")
+            return
+        }
+        callFriend(scene: scene)
     }
 
     func toggleNotifications() {
@@ -330,7 +352,7 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
 
     private func scheduleTray(overPet: Bool) {
         cancelHoverTimer()
-        guard overPet, !tray.isVisible else { return }
+        guard overPet, !tray.isVisible, !panel.wanderer.isVisitActive else { return }
         let timer = Timer(timeInterval: 0.4, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.openTray() }
         }

@@ -71,11 +71,12 @@ struct PetMotionTests {
         }
         for gate in [MotionEligibility(state: .running, visible: false),
                      MotionEligibility(state: .running, interacting: true),
-                     MotionEligibility(state: .running, warning: true),
                      MotionEligibility(state: .running, fullScreen: true),
                      MotionEligibility(state: .running, sameDisplay: false)] {
             #expect(!gate.allowsWander && !gate.allowsVisit() && !gate.allowsVisit(manualState: .running))
         }
+        let warningGate = MotionEligibility(state: .running, warning: true)
+        #expect(!warningGate.allowsWander && !warningGate.allowsVisit() && warningGate.allowsVisit(manualState: .running))
         let noWander = MotionEligibility(state: .idle, wandering: false, visits: false)
         #expect(!noWander.allowsWander && !noWander.allowsVisit() && noWander.allowsVisit(manualState: .idle))
         let noVisits = MotionEligibility(state: .running, visits: false)

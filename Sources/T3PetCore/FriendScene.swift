@@ -3,6 +3,16 @@ import Foundation
 public enum FriendScene: CaseIterable, Sendable {
     case chase, fight, dance, highFive
 
+    public static func parse(_ name: String) -> FriendScene? {
+        switch name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "chase": .chase
+        case "fight": .fight
+        case "dance", "dance-off", "danceoff": .dance
+        case "highfive", "high-five": .highFive
+        default: nil
+        }
+    }
+
     public enum Cue: Equatable, Sendable {
         case idle, walk, ready, blocked, wave, fight, dance
 
@@ -159,11 +169,21 @@ public enum FriendScene: CaseIterable, Sendable {
 
     public static func plan(preferred: FriendScene? = nil, main: CGRect, friendSize: CGSize, display: CGRect,
                             visible: CGRect, pointer: CGPoint, windows: [CGRect], mainInset: CGFloat = 0,
-                            friendInset: CGFloat = 0, using random: inout some RandomNumberGenerator) -> Plan? {
-        for scene in candidateScenes(preferred: preferred, using: &random) {
+                            friendInset: CGFloat = 0, allowOverlap: Bool = false,
+                            using random: inout some RandomNumberGenerator) -> Plan? {
+        let scenes = candidateScenes(preferred: preferred, using: &random)
+        for scene in scenes {
             if let plan = scene.plan(main: main, friendSize: friendSize, display: display, visible: visible,
                                      pointer: pointer, windows: windows, mainInset: mainInset,
-                                     friendInset: friendInset) {
+                                     friendInset: friendInset, allowOverlap: false) {
+                return plan
+            }
+        }
+        guard allowOverlap else { return nil }
+        for scene in scenes {
+            if let plan = scene.plan(main: main, friendSize: friendSize, display: display, visible: visible,
+                                     pointer: pointer, windows: windows, mainInset: mainInset,
+                                     friendInset: friendInset, allowOverlap: true) {
                 return plan
             }
         }
@@ -171,7 +191,8 @@ public enum FriendScene: CaseIterable, Sendable {
     }
 
     public func plan(main: CGRect, friendSize: CGSize, display: CGRect, visible: CGRect, pointer: CGPoint,
-                     windows: [CGRect], mainInset: CGFloat = 0, friendInset: CGFloat = 0) -> Plan? {
+                     windows: [CGRect], mainInset: CGFloat = 0, friendInset: CGFloat = 0,
+                     allowOverlap: Bool = false) -> Plan? {
         let width = max(main.width, friendSize.width)
         let height = max(main.height, friendSize.height)
         let space = visible.insetBy(dx: 8, dy: 8)
@@ -189,6 +210,7 @@ public enum FriendScene: CaseIterable, Sendable {
             (start.y - display.minY, [-gap, gap], { CGPoint(x: $0.x, y: display.minY - friendSize.height + friendInset - 1) }),
             (display.maxY - start.y, [-gap, gap], { CGPoint(x: $0.x, y: display.maxY + friendInset + 1) }),
         ]
+        var candidates: [Plan] = []
         for edge in edges.sorted(by: { $0.distance < $1.distance }) {
             let plans = edge.offsets.map { offset in
                 let low = space.minX + width / 2 - min(0, offset)
@@ -207,13 +229,20 @@ public enum FriendScene: CaseIterable, Sendable {
                                                    pointer: pointer, windows: windows) {
                 return plan
             }
+            candidates.append(contentsOf: ordered)
         }
-        return nil
+        guard allowOverlap else { return nil }
+        if let windowClear = candidates.first(where: {
+            $0.isClear(mainSize: main.size, friendSize: friendSize, display: display, pointer: nil, windows: windows)
+        }) {
+            return windowClear
+        }
+        return candidates.first
     }
 }
 
 private extension FriendScene.Plan {
-    func isClear(mainSize: CGSize, friendSize: CGSize, display: CGRect, pointer: CGPoint, windows: [CGRect]) -> Bool {
+    func isClear(mainSize: CGSize, friendSize: CGSize, display: CGRect, pointer: CGPoint?, windows: [CGRect]) -> Bool {
         var previous = moment(at: 0)
         let steps = Int(ceil(duration * 10))
         for index in 1...steps {
@@ -221,9 +250,11 @@ private extension FriendScene.Plan {
             for (from, to, size) in [(previous.main, next.main, mainSize), (previous.friend, next.friend, friendSize)] {
                 let frame = CGRect(origin: from.origin, size: size)
                 let destination = CGRect(origin: to.origin, size: size)
-                guard !WanderPlanner.shouldStop(for: pointer, petRect: frame, in: display),
-                      !WanderPlanner.shouldStop(for: pointer, petRect: destination, in: display),
-                      MotionPath.isClear(from: frame, to: to.origin, windows: windows) else { return false }
+                if let pointer {
+                    guard !WanderPlanner.shouldStop(for: pointer, petRect: frame, in: display),
+                          !WanderPlanner.shouldStop(for: pointer, petRect: destination, in: display) else { return false }
+                }
+                guard MotionPath.isClear(from: frame, to: to.origin, windows: windows) else { return false }
             }
             previous = next
         }

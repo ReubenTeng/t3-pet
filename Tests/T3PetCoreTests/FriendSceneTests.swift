@@ -237,4 +237,64 @@ struct FriendSceneTests {
         #expect(chaseFallbackEdge.scene == .chase)
         #expect(chaseFallbackEdge.moment(at: 0).friend.origin.x + 64 > tallDisplay.minX)
     }
+
+    @Test func manualCallAllowsOverlapWithMaximizedFrontWindowAndNearbyPointer() throws {
+        let full = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let visible = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+        let maximizedWindow = visible
+        let speedyRect = CGRect(x: 1740, y: 800, width: 112, height: 112)
+        let friendSize = CGSize(width: 112, height: 112)
+        let pointerOnPet = CGPoint(x: speedyRect.midX, y: speedyRect.midY)
+
+        for scene in FriendScene.allCases {
+            var automaticRandom = SeededRandom(seed: 3)
+            #expect(FriendScene.plan(preferred: scene, main: speedyRect, friendSize: friendSize, display: full,
+                                     visible: visible, pointer: pointerOnPet, windows: [maximizedWindow],
+                                     allowOverlap: false, using: &automaticRandom) == nil)
+
+            var manualRandom = SeededRandom(seed: 3)
+            let plan = try #require(FriendScene.plan(preferred: scene, main: speedyRect, friendSize: friendSize,
+                                                     display: full, visible: visible, pointer: pointerOnPet,
+                                                     windows: [maximizedWindow], allowOverlap: true,
+                                                     using: &manualRandom))
+            #expect(plan.scene == scene)
+            let entry = plan.moment(at: 0)
+            #expect(CGRect(origin: entry.friend.origin, size: friendSize).intersection(full).isEmpty)
+            let mid = plan.moment(at: plan.entryDuration + 0.5)
+            #expect(visible.contains(CGRect(origin: mid.main.origin, size: speedyRect.size)))
+            #expect(visible.contains(CGRect(origin: mid.friend.origin, size: friendSize)))
+        }
+
+        var randomChoice = SeededRandom(seed: 9)
+        let surprise = try #require(FriendScene.plan(preferred: nil, main: speedyRect, friendSize: friendSize,
+                                                     display: full, visible: visible, pointer: pointerOnPet,
+                                                     windows: [maximizedWindow], allowOverlap: true,
+                                                     using: &randomChoice))
+        #expect(FriendScene.allCases.contains(surprise.scene))
+    }
+
+    @Test func manualCallPrefersWindowClearEdgeWhenOnlyPointerIsNear() throws {
+        let full = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let mainRect = CGRect(x: 160, y: 500, width: 64, height: 64)
+        let visitorSize = CGSize(width: 64, height: 64)
+        let leftWall = CGRect(x: 0, y: 0, width: 30, height: 1080)
+        let pointerOnPet = CGPoint(x: mainRect.midX, y: mainRect.midY)
+
+        var random = SeededRandom(seed: 5)
+        let plan = try #require(FriendScene.plan(preferred: .dance, main: mainRect, friendSize: visitorSize,
+                                                 display: full, visible: full, pointer: pointerOnPet,
+                                                 windows: [leftWall], allowOverlap: true, using: &random))
+        let entry = plan.moment(at: 0).friend.origin
+        #expect(entry.x + visitorSize.width > full.minX)
+    }
+
+    @Test func parsesDebugSceneNames() {
+        #expect(FriendScene.parse("chase") == .chase)
+        #expect(FriendScene.parse("Fight") == .fight)
+        #expect(FriendScene.parse("dance") == .dance)
+        #expect(FriendScene.parse("dance-off") == .dance)
+        #expect(FriendScene.parse("highFive") == .highFive)
+        #expect(FriendScene.parse("high-five") == .highFive)
+        #expect(FriendScene.parse("unknown") == nil)
+    }
 }

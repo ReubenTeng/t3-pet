@@ -197,4 +197,19 @@ struct WanderPlannerTests {
         #expect(WanderPlanner.isFullScreen(frontWindows: [window], screens: [safeScreen]))
         #expect(!WanderPlanner.isFullScreen(frontWindows: [safeScreen.insetBy(dx: 3, dy: 2)], screens: [safeScreen]))
     }
+
+    @Test func notchedDisplayMaximizedWindowBelowMenuBarIsNotFullScreen() {
+        let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let builtInSafe = CGRect(x: 1920, y: -249, width: 1920, height: 1205.5)
+        let primaryMenuBar = CGRect(x: 0, y: 1050, width: 1920, height: 30)
+        let builtInMenuBar = CGRect(x: 1920, y: 956, width: 1920, height: 38)
+        let maximizedBuiltIn = CGRect(x: 1920, y: -249, width: 1920, height: 1205)
+
+        #expect(!WanderPlanner.isFullScreen(frontWindows: [maximizedBuiltIn], screens: [builtInSafe],
+                                            menuBars: [primaryMenuBar, builtInMenuBar]))
+        #expect(WanderPlanner.isFullScreen(frontWindows: [maximizedBuiltIn], screens: [builtInSafe],
+                                           menuBars: [primaryMenuBar]))
+        #expect(WanderPlanner.isFullScreen(frontWindows: [primary], screens: [primary],
+                                           menuBars: [primaryMenuBar, builtInMenuBar]))
+    }
 }

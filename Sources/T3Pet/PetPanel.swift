@@ -40,6 +40,7 @@ final class PetPanel: PetOverlayPanel {
     private var press: (mouse: CGPoint, origin: CGPoint)?
     private var dragging = false
     private var trackingMenu = false
+    private var afterMenu: (() -> Void)?
     private var isHovering = false
     private var isPointerNear = false
 
@@ -60,9 +61,20 @@ final class PetPanel: PetOverlayPanel {
             wanderer.update()
             onContextMenu?(event)
             trackingMenu = false
+            let pending = afterMenu
+            afterMenu = nil
             wanderer.update()
+            pending?()
         }
         petView.onWanderEligibilityChanged = { [weak self] in self?.wanderer.update() }
+    }
+
+    func performAfterMenu(_ action: @escaping () -> Void) {
+        if trackingMenu {
+            afterMenu = action
+        } else {
+            action()
+        }
     }
 
     func setState(_ state: ThreadState, needsInputCount: Int, warning: Bool) {

@@ -82,10 +82,18 @@ public enum WanderPlanner {
         CGRect(x: window.minX, y: primaryHeight - window.maxY, width: window.width, height: window.height)
     }
 
-    public static func isFullScreen(frontWindows: [CGRect], screens: [CGRect]) -> Bool {
+    public static func isFullScreen(frontWindows: [CGRect], screens: [CGRect], menuBars: [CGRect] = []) -> Bool {
         screens.contains { screen in
             let coverage = screen.insetBy(dx: 2, dy: 2)
-            return !coverage.isEmpty && frontWindows.contains { $0.contains(coverage) }
+            guard !coverage.isEmpty else { return false }
+            return frontWindows.contains { window in
+                guard window.contains(coverage) else { return false }
+                let hasMenuBarAbove = menuBars.contains { bar in
+                    let overlapX = min(bar.maxX, screen.maxX) - max(bar.minX, screen.minX)
+                    return overlapX >= screen.width * 0.5 && bar.minY >= window.maxY - 2 && bar.minY <= screen.maxY + 2
+                }
+                return !hasMenuBarAbove
+            }
         }
     }
 

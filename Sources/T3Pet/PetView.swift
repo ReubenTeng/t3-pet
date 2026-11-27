@@ -55,6 +55,7 @@ final class PetView: NSView {
         let start: TimeInterval
         let hidden: Bool
         let state: ThreadState
+        let overridesWarning: Bool
     }
 
     var onFrame: (() -> Void)?
@@ -163,9 +164,11 @@ final class PetView: NSView {
         refresh()
     }
 
-    func playMotionClip(_ names: [String], facing: WanderPlanner.Facing, start: TimeInterval, hidden: Bool = false) {
+    func playMotionClip(_ names: [String], facing: WanderPlanner.Facing, start: TimeInterval, hidden: Bool = false,
+                        overridesWarning: Bool = false) {
         guard let pet, let name = names.first(where: { pet.exactClip(named: $0) != nil }) else { return }
-        let clip = MotionClip(name: name, facing: facing, start: start, hidden: hidden, state: state)
+        let clip = MotionClip(name: name, facing: facing, start: start, hidden: hidden, state: state,
+                              overridesWarning: overridesWarning)
         guard clip != motionClip else { return }
         motionClip = clip
         refresh()
@@ -237,7 +240,7 @@ final class PetView: NSView {
             key = .walk
             clipStart = walkStart
         }
-        let motion = motionClip.flatMap { $0.state == state && warningStart == nil ? $0 : nil }
+        let motion = motionClip.flatMap { $0.state == state && (warningStart == nil || $0.overridesWarning) ? $0 : nil }
         let mirror = (motion?.facing ?? (eligible ? facing : .right)) == .left && pet.manifest.kind == .sprite
         let mirrorChanged = mirror != mirrored
         if mirrorChanged {
