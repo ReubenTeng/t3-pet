@@ -376,6 +376,10 @@ final class AppController: NSObject, NSApplicationDelegate, ObservableObject, UN
 
     var canRetryClaude: Bool { claude != nil && !Settings.hidden }
 
+    func refreshCodexLimits() {
+        pollUsage()
+    }
+
     func retryClaude() {
         guard canRetryClaude, let claude else { return }
         Task {

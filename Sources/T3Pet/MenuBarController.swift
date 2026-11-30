@@ -110,6 +110,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let retry = makeItem("Retry Claude Usage", #selector(retryClaude))
         retry.isEnabled = controller.canRetryClaude
         menu.addItem(retry)
+        menu.addItem(makeItem("Refresh Codex Limits", #selector(refreshCodexLimits)))
         menu.addItem(makeItem("Open Pets Folder", #selector(openPets)))
 
         let login = makeItem("Launch at Login", #selector(toggleLogin))
@@ -136,6 +137,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func toggleNotifications() { controller.toggleNotifications() }
     @objc private func toggleLimitNotifications() { controller.toggleLimitNotifications() }
     @objc private func toggleFinishNotifications() { controller.toggleFinishNotifications() }
+    @objc private func refreshCodexLimits() { controller.refreshCodexLimits() }
     @objc private func retryClaude() { controller.retryClaude() }
     @objc private func openPets() { controller.openPetsFolder() }
     @objc private func quit() { NSApp.terminate(nil) }
